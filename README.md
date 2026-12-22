@@ -6,6 +6,20 @@
 fortnight's hours. They can also text their hours to a WhatsApp bot. PDF and Excel timesheets and nightly
 reminders (phase 3) come next.
 
+## What it looks like
+
+<p>
+  <img src="docs/screenshots/login.png" alt="Login page with the logo and the line: Always forgetting to log your hours? Same here. This is built for you." width="32%">
+  <img src="docs/screenshots/home.png" alt="This fortnight: total hours worked, a box to type hours into, and the total for each week" width="32%">
+  <img src="docs/screenshots/week.png" alt="One week, with each shift drawn as a bar with a gap for lunch" width="32%">
+  <img src="docs/screenshots/earlier-fortnight.png" alt="An earlier fortnight, with an orange button saying 2 days are not logged yet" width="32%">
+  <img src="docs/screenshots/whatsapp.png" alt="WhatsApp page, showing which number is connected" width="32%">
+</p>
+
+The hours and phone number in these pictures are made up. The app also has a light version.
+
+## How it's built
+
 **How does it work?** A Python (FastAPI) app builds each page on the server. There is no JavaScript. Data lives in
 PostgreSQL. Both run in Docker. The app only listens on this server, and Tailscale passes requests to it over HTTPS.
 
