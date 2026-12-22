@@ -1,0 +1,27 @@
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ user.csrf }}">{% endmacro -%}
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | Timesheet Buddy</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">Timesheet Buddy</a>
+    {% if user %}
+    {% if user.fortnight_start %}<a href="/account">Account</a>{% endif %}
+    <form method="post" action="/logout">{{ csrf() }}<button class="link">Log out</button></form>
+    {% endif %}
+  </header>
+  <main>
+    {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+    {% if note %}<p class="note" role="status">{{ note }}</p>{% endif %}
+    {% block main %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.env
+.git
+*.age
+*.key
+hours.json
+**/__pycache__
+.pytest_cache

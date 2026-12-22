@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Choose a new password{% endblock %}
+{% block main %}
+<h1>Choose a new password</h1>
+<p>This logs you out on every device.</p>
+<form method="post" action="/reset" class="narrow">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="field"><label for="password">New password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10" aria-describedby="pw">
+    <p class="hint" id="pw">At least 10 characters.</p></div>
+  <div class="field"><label for="again">New password again</label>
+    <input id="again" name="again" type="password" autocomplete="new-password" required></div>
+  <div class="actions"><button>Change password</button></div>
+</form>
+{% endblock %}

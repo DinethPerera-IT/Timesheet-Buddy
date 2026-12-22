@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Timesheet setup{% endblock %}
+{% block main %}
+<h1>{{ "Timesheet setup" if user.fortnight_start else "Set up your timesheet" }}</h1>
+<form method="post" action="/setup">{{ csrf() }}
+  <div class="narrow">
+    <div class="field"><label for="name">Name</label>
+      <input id="name" name="name" required maxlength="80" autocomplete="name" value="{{ user.name }}"></div>
+    <div class="field"><label for="initials">Initials</label>
+      <input id="initials" name="initials" required maxlength="5" value="{{ user.initials }}">
+      <p class="hint">Shown on your timesheet.</p></div>
+    <div class="field"><label for="start">First day of this fortnight</label>
+      <input id="start" name="start" type="date" required value="{{ start or monday }}" aria-describedby="sh">
+      <p class="hint" id="sh">Every fortnight is counted from here. If you're not sure, use the first date on your last timesheet.</p></div>
+  </div>
+  <fieldset><legend>Days you never work</legend>
+    <div class="checks">
+    {% for d in WEEKDAYS %}<label><input type="checkbox" name="never" value="{{ loop.index0 }}"{% if loop.index0 in (user.days_never_worked or []) %} checked{% endif %}> {{ d }}</label>
+    {% endfor %}</div>
+    <p class="hint">These count as days off, so they never show as missing. You can still log a shift on one.</p>
+  </fieldset>
+  <div class="actions"><button>Save setup</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,59 @@
+name: timesheet-buddy
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: timesheet
+      POSTGRES_DB: timesheet
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql/data]
+    networks: [inside]            # no published port and no internet access
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U timesheet -d timesheet"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: {context: ., target: web}
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    ports: ["127.0.0.1:${PORT:-3060}:8000"]   # this server only; Tailscale passes requests in
+    networks: [inside, outside]
+    mem_limit: 384m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  test:                           # only runs through scripts/test.sh
+    build: {context: ., target: test}
+    profiles: [test]
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      TEST_DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet_test
+    networks: [inside]
+
+networks:
+  inside: {internal: true}
+  outside: {}
+
+volumes:
+  db: {}

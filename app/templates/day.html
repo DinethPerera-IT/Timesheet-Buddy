@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ day|day }}{% endblock %}
+{% block main %}
+<h1>{{ day|day }}</h1>
+<p>{% if entry %}{{ describe(entry) }}{% else %}Not logged yet{% endif %}</p>
+<form method="post" action="/day/{{ day }}" class="narrow">{{ csrf() }}
+  <div class="pair">
+    <div class="field"><label for="start">Start</label><input id="start" name="start" type="time" value="{{ form.start or '' }}"></div>
+    <div class="field"><label for="finish">Finish</label><input id="finish" name="finish" type="time" value="{{ form.finish or '' }}"></div>
+    <div class="field"><label for="lf">Lunch from</label><input id="lf" name="lunch_from" type="time" value="{{ form.lunch_from or '' }}"></div>
+    <div class="field"><label for="lt">Lunch to</label><input id="lt" name="lunch_to" type="time" value="{{ form.lunch_to or '' }}"></div>
+  </div>
+  <p class="hint">Leave both lunch times empty if you didn't take one.</p>
+  <div class="actions">
+    <button name="action" value="save">Save hours</button>
+    {% if not entry or entry.status != "off" %}<button class="plain" name="action" value="off">Mark as day off</button>{% endif %}
+    {% if entry %}<button class="plain" name="action" value="clear">Clear this day</button>{% endif %}
+  </div>
+</form>
+<p><a href="/?day={{ day }}">Back to the fortnight</a></p>
+{% if history %}
+<section><h2>Changes</h2>
+<ol class="history">
+{% for h in history %}<li>{{ describe(h.new_value) }}
+  <p class="hint">Was: {{ describe(h.old_value)|lower if h.old_value is none or h.old_value.status == "off" else describe(h.old_value) }}. {{ {"website": "On the website", "whatsapp": "By WhatsApp", "import": "Imported from Discord", "undo": "Undone"}[h.source] }}, {{ h.changed_at.astimezone(tz)|day("%a") }} at {{ clock(h.changed_at.astimezone(tz).strftime("%H:%M")) }}</p></li>
+{% endfor %}</ol></section>
+{% endif %}
+{% endblock %}

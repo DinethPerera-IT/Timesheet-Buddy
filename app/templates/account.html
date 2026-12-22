@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block main %}
+<h1>Account</h1>
+<p>{{ user.name }} ({{ user.initials }})<br>{{ user.email }}</p>
+<p><a href="/setup">Change your timesheet setup</a></p>
+<section><h2>Change password</h2>
+<form method="post" action="/account/password" class="narrow">{{ csrf() }}
+  <input type="hidden" autocomplete="username" value="{{ user.email }}">
+  <div class="field"><label for="current">Current password</label>
+    <input id="current" name="current" type="password" autocomplete="current-password" required></div>
+  <div class="field"><label for="password">New password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10"></div>
+  <div class="field"><label for="again">New password again</label>
+    <input id="again" name="again" type="password" autocomplete="new-password" required></div>
+  <button>Change password</button>
+  <p class="hint">This logs you out on your other devices.</p>
+</form></section>
+<section><h2>Your data</h2>
+<p><a href="/account/data.json">Download everything</a>, including your change history.</p></section>
+<section><h2>Delete account</h2>
+<p>This permanently deletes your account, hours and history here. Older backups still hold a copy until they expire.</p>
+<form method="post" action="/account/delete" class="narrow">{{ csrf() }}
+  <div class="field"><label for="del">Password</label>
+    <input id="del" name="current" type="password" autocomplete="current-password" required></div>
+  <button class="danger">Delete my account</button>
+</form></section>
+{% endblock %}
