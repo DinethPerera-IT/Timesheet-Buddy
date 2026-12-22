@@ -16,7 +16,7 @@ reminders (phase 3) come next.
   <img src="docs/screenshots/whatsapp.png" alt="WhatsApp page, showing which number is connected" width="32%">
 </p>
 
-The hours and phone number in these pictures are made up. The app also has a light version.
+The hours and phone number in these pictures are made up. The app follows your phone's light or dark setting.
 
 ## How it's built
 
