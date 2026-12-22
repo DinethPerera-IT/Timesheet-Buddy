@@ -2,9 +2,14 @@
 {% block title %}Account{% endblock %}
 {% block main %}
 <h1>Account</h1>
-<p>{{ user.name }} ({{ user.initials }})<br>{{ user.email }}</p>
-<p><a href="/setup">Change your timesheet setup</a><br><a href="/account/whatsapp">WhatsApp</a></p>
-<section><h2>Change password</h2>
+<div class="panel"><h2>{{ user.name }}</h2><p>{{ user.email }}</p>
+<ul class="links">
+  <li><a href="/setup">Timesheet setup {{ icon("right") }}</a></li>
+  <li><a href="/account/whatsapp">WhatsApp {{ icon("right") }}</a></li>
+  <li><a href="/account/data.json">Download everything {{ icon("right") }}</a></li>
+</ul></div>
+<form method="post" action="/logout" class="panel">{{ csrf() }}<button class="plain wide">Log out</button></form>
+<section class="panel"><h2>Change password</h2>
 <form method="post" action="/account/password" class="narrow">{{ csrf() }}
   <input type="hidden" autocomplete="username" value="{{ user.email }}">
   <div class="field"><label for="current">Current password</label>
@@ -16,9 +21,7 @@
   <button>Change password</button>
   <p class="hint">This logs you out on your other devices.</p>
 </form></section>
-<section><h2>Your data</h2>
-<p><a href="/account/data.json">Download everything</a>, including your change history.</p></section>
-<section><h2>Delete account</h2>
+<section class="panel"><h2>Delete account</h2>
 <p>This permanently deletes your account, hours and history here. Older backups still hold a copy until they expire.</p>
 <form method="post" action="/account/delete" class="narrow">{{ csrf() }}
   <div class="field"><label for="del">Password</label>

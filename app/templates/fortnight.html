@@ -4,37 +4,40 @@
 {% if saved %}<div class="note" role="status">Saved {{ saved.work_date|day }}: {{ describe(saved.new_value) }}.
   <form method="post" action="/undo">{{ csrf() }}<input type="hidden" name="change" value="{{ saved.id }}"><button class="link">Undo</button></form></div>{% endif %}
 <div class="span">
-  <h1>{{ f.start.day }} {{ f.start.strftime("%b") }} to {{ f.end.day }} {{ f.end.strftime("%b") }}</h1>
-  <p class="total">{{ hm(f.minutes) }}</p>
+  {% if f.prev %}<a class="step" href="/?day={{ f.prev }}">{{ icon("left") }}<span class="hide">Earlier fortnight</span></a>{% else %}<span></span>{% endif %}
+  <div><h1>{{ f.start.day }} {{ f.start.strftime("%b") }} to {{ f.end.day }} {{ f.end.strftime("%b") }}</h1>
+    <p>{% if f.is_current %}This fortnight{% else %}<a href="/">Go to this fortnight</a>{% endif %}</p></div>
+  {% if f.next %}<a class="step" href="/?day={{ f.next }}">{{ icon("right") }}<span class="hide">Later fortnight</span></a>{% else %}<span></span>{% endif %}
 </div>
-<nav class="pager" aria-label="Fortnights">
-  {% if f.prev %}<a href="/?day={{ f.prev }}">Earlier fortnight</a>{% endif %}
-  {% if f.next %}<a href="/?day={{ f.next }}">Later fortnight</a>{% endif %}
-  {% if not f.is_current %}<a href="/">This fortnight</a>{% endif %}
-</nav>
-{% if f.missing %}<p class="gaps">{{ f.missing|length }} day{{ "s" if f.missing|length > 1 }} not logged yet. Add the hours, or mark {{ "them" if f.missing|length > 1 else "it" }} as off.</p>{% endif %}
-<form method="post" action="/type" class="typebox">{{ csrf() }}
+<div class="hero">
+  <p class="label">Hours worked</p>
+  <p class="total">{{ hm(f.minutes) }}</p>
+  {% if f.missing %}<a class="gaps" href="/day/{{ f.missing[0] }}">{{ f.missing|length }} day{{ "s" if f.missing|length > 1 }} not logged yet</a>
+  {% else %}<p class="label">{{ "Nothing missing so far" if f.is_current else "Nothing missing" }}</p>{% endif %}
+</div>
+<form method="post" action="/type" class="panel" id="log">{{ csrf() }}
   <label for="text">Log hours</label>
   <div class="type"><input id="text" name="text" required maxlength="200" autocomplete="off" autocapitalize="off" placeholder="8-6 lunch 12:30-1" value="{{ typed or '' }}" aria-describedby="th"><button>Save</button></div>
   <p class="hint" id="th">Logs today unless you name a day, like “monday 9-5 no lunch” or “yesterday off”.</p>
 </form>
+<div class="stats">{% for w in f.weeks %}<div class="panel"><p>Week {{ loop.index }}</p><strong>{{ hm(w.minutes) }}</strong></div>{% endfor %}</div>
 {% for w in f.weeks %}
-<div class="week"><h2>Week {{ loop.index }}</h2><span class="num">{{ hm(w.minutes) }}</span></div>
+<div class="panel"><h2>Week {{ loop.index }}</h2>
 <ol class="days">
 {% for d in w.days %}
 <li class="{{ d.status }}{{ ' is-today' if d.is_today }}">
   {% set open = d.status != "upcoming" and not (d.status == "usual_off" and d.date > today) %}
   <{{ "a" if open else "div" }} class="row"{% if open %} href="/day/{{ d.date }}"{% endif %}>
-    <span class="date">{{ d.date.strftime("%a") }} {{ d.date.day }}</span>
+    <span><span class="date">{{ d.date.strftime("%a") }} {{ d.date.day }}</span>{% if d.is_today %}<span class="tag">Today</span>{% endif %}</span>
     {% if d.status == "worked" %}
-    <span><svg class="rail" aria-hidden="true"><rect class="back" width="100%" height="100%"/>{% for x, w in d.bars %}<rect class="bar" x="{{ x }}%" width="{{ w }}%" height="100%"/>{% endfor %}</svg>
+    <span><svg class="rail" aria-hidden="true"><rect class="back" width="100%" height="100%" rx="6"/>{% for x, w in d.bars %}<rect class="bar" x="{{ x }}%" width="{{ w }}%" height="100%" rx="4"/>{% endfor %}</svg>
       <span class="what">{{ describe(d.entry) }}</span></span>
     <span class="hours">{{ hm(d.minutes) }}</span>
-    {% else %}<span class="what">{{ {"off": "Day off", "usual_off": "Usual day off", "missing": "Not logged", "today": "Log today's hours", "upcoming": "", "before": "Before you started"}[d.status] }}</span><span></span>{% endif %}
+    {% elif d.status == "missing" %}<span class="what"><span class="plus">{{ icon("plus") }}</span><span>Not logged<small>Tap to add</small></span></span>
+    {% elif d.status != "upcoming" %}<span class="what">{% if d.status in ("off", "usual_off") %}{{ icon("moon") }}{% endif %}{{ {"off": "Day off", "usual_off": "Usual day off", "today": "Log today's hours", "before": "Before you started"}[d.status] }}</span><span></span>{% endif %}
   </{{ "a" if open else "div" }}>
 </li>
 {% endfor %}
-</ol>
-{% if w.minutes %}<div class="row axis" aria-hidden="true"><span></span><svg class="rail scale">{% for x, t in f.ticks %}<text x="{{ x }}%" y="12">{{ t }}</text>{% endfor %}</svg><span></span></div>{% endif %}
+</ol></div>
 {% endfor %}
 {% endblock %}

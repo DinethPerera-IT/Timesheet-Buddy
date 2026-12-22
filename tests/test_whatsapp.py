@@ -375,3 +375,19 @@ def test_no_setup_yet(meta):
     ph = Phone(meta)
     assert p.get("/account/whatsapp").url.path == "/setup"
     assert "isn't connected" in ph.say("off")
+
+
+def test_dropped_messages_say_why_without_details(meta, phone, caplog):
+    hook._last_said.clear()
+    m = phone.message("9-5 no lunch")
+    for _ in range(3):
+        meta.post(meta.payload(m), secret="guess")
+        meta.post(meta.payload(m, phone_id="999"))
+    assert caplog.text.count("signature doesn't match") == 1 and caplog.text.count("different phone number ID") == 1
+    assert "9-5" not in caplog.text and "642100" not in caplog.text
+
+
+def test_slogan_is_on_the_front_pages(ana):
+    for html in (Person().get("/login").text,):
+        words = " ".join(re.sub("<[^>]+>", " ", html).split())
+        assert "Always forgetting to log your hours? Same here. This is built for you :)" in words

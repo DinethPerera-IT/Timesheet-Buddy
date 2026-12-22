@@ -2,24 +2,23 @@
 {% block title %}WhatsApp{% endblock %}
 {% block main %}
 {% if linked %}
-<h1>WhatsApp is connected</h1>
+<h1>WhatsApp is connected</h1><div class="panel">
 <p>{% if linked.wa_phone %}The number ending in {{ linked.wa_phone[-3:] }} is{% else %}Your WhatsApp is{% endif %} connected to your timesheet. Text your hours to the bot, or send “help” to see what it can do.</p>
 {% if linked.wa_stopped %}<p>Reminders are off. Text “start” to the bot to turn them on.</p>{% endif %}
 <form method="post" action="/account/whatsapp">{{ csrf() }}
-  <div class="actions"><button class="danger" name="action" value="disconnect">Disconnect WhatsApp</button></div></form>
+  <div class="actions"><button class="danger" name="action" value="disconnect">Disconnect WhatsApp</button></div></form></div>
 {% elif code %}
-<h1>Send this code</h1>
+<h1>Send this code</h1><div class="panel">
 <p>Send this message to Timesheet Buddy from the WhatsApp you want to connect. It works for 15 minutes.</p>
-<p class="total">Link {{ code }}</p>
+<p class="code">Link {{ code }}</p>
 {% if number %}<p><a class="button" href="https://wa.me/{{ number }}?text=Link%20{{ code }}">Open WhatsApp</a></p>
 <p class="hint">The message is already typed, so just press send. If the button doesn't work, send it to +{{ number }}.</p>{% endif %}
-<p><a href="/account/whatsapp">I've sent it</a></p>
+<p><a href="/account/whatsapp">I've sent it</a></p></div>
 {% else %}
-<h1>Connect WhatsApp</h1>
+<h1>Connect WhatsApp</h1><div class="panel">
 <p>Log your hours by texting them, like “8-6 lunch 12:30-1”. You'll get a code to send from your own WhatsApp.</p>
 <p>By connecting, you agree that Timesheet Buddy can keep your WhatsApp number and message you about your timesheet. Text “stop” at any time to stop reminders.</p>
 <form method="post" action="/account/whatsapp">{{ csrf() }}
-  <div class="actions"><button name="action" value="code">Get a code</button></div></form>
+  <div class="actions"><button name="action" value="code">Get a code</button></div></form></div>
 {% endif %}
-<p><a href="/account">Back to account</a></p>
 {% endblock %}

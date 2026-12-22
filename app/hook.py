@@ -9,6 +9,7 @@ import json
 import logging
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -49,6 +50,16 @@ async def lifespan(_):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+_last_said = {}
+
+
+def say_why(reason):
+    """Log why a message was dropped, at most once a minute each, so junk can't fill the logs."""
+    if time.monotonic() - _last_said.get(reason, -60) >= 60:
+        _last_said[reason] = time.monotonic()
+        log.warning(reason)
+
+
 def genuine(body, header):
     """True only if Meta signed this exact body with our app secret."""
     want = "sha256=" + hmac.new(config.WA_APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
@@ -61,7 +72,10 @@ def store(data):
         for entry in data.get("entry", []):
             for change in entry.get("changes", []):
                 v = change.get("value", {})
-                if change.get("field") != "messages" or v.get("metadata", {}).get("phone_number_id") != config.WA_PHONE_ID:
+                if change.get("field") != "messages":
+                    continue
+                if v.get("metadata", {}).get("phone_number_id") != config.WA_PHONE_ID:
+                    say_why("Skipped a message for a different phone number ID. Check WA_PHONE_ID (Meta's Test button also causes this)")
                     continue
                 for m in v.get("messages", []):
                     if (m.get("from_user_id") or m.get("from")) and m.get("id"):
@@ -80,6 +94,7 @@ def verify(request: Request):
     if q.get("hub.mode") == "subscribe" and hmac.compare_digest(
             q.get("hub.verify_token", "").encode(), config.WA_VERIFY_TOKEN.encode()):
         return PlainTextResponse(q.get("hub.challenge", ""))
+    say_why("Refused a set-up check: the verify token doesn't match WA_VERIFY_TOKEN")
     return Response(status_code=403)
 
 
@@ -91,6 +106,7 @@ async def receive(request: Request):
         if len(body) > MAX_BODY:
             return Response(status_code=413)
     if not genuine(body, request.headers.get("x-hub-signature-256", "")):
+        say_why("Refused a message: the signature doesn't match. Either it isn't from Meta, or WA_APP_SECRET is wrong")
         return Response(status_code=403)
     try:
         data = json.loads(body)

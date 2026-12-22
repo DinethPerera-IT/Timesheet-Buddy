@@ -1,3 +1,5 @@
+<img src="app/static/logo.svg" alt="" width="96">
+
 # Timesheet Buddy
 
 **What is it?** A website where each person logs their shifts, sees which days are missing, and checks their

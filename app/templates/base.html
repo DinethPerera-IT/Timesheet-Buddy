@@ -1,27 +1,35 @@
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ user.csrf }}">{% endmacro -%}
+{% macro icon(name) %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{% if name == "home" %}<path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/>{% elif name == "plus" %}<path d="M12 5v14M5 12h14"/>{% elif name == "chat" %}<path d="M4 20l1.4-4.2A8 8 0 1 1 8.4 19z"/>{% elif name == "person" %}<circle cx="12" cy="8" r="3.8"/><path d="M4.8 20c.8-3.8 3.6-5.6 7.2-5.6s6.4 1.8 7.2 5.6"/>{% elif name == "left" %}<path d="M14.5 6 8.5 12l6 6"/>{% elif name == "right" %}<path d="M9.5 6l6 6-6 6"/>{% elif name == "moon" %}<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>{% endif %}</svg>{% endmacro -%}
+{% set menu = user and user.fortnight_start %}
 <!doctype html>
 <html lang="en-NZ">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}{% endblock %} | Timesheet Buddy</title>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 </head>
-<body>
+<body{% if menu %} class="has-menu"{% endif %}>
 <div class="wrap">
-  <header class="top">
-    <a class="brand" href="/">Timesheet Buddy</a>
-    {% if user %}
-    {% if user.fortnight_start %}<a href="/account">Account</a>{% endif %}
-    <form method="post" action="/logout">{{ csrf() }}<button class="link">Log out</button></form>
-    {% endif %}
-  </header>
+  {% block header %}<header class="top">
+    <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="40" height="40">Timesheet Buddy</a>
+    {% if menu %}<a class="me" href="/account"><span class="first">{{ user.name.split()[0] }}</span> <span class="badge">{{ user.initials }}</span></a>
+    {% elif user %}<form method="post" action="/logout">{{ csrf() }}<button class="link">Log out</button></form>{% endif %}
+  </header>{% endblock %}
   <main>
     {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
     {% if note %}<p class="note" role="status">{{ note }}</p>{% endif %}
     {% block main %}{% endblock %}
   </main>
 </div>
+{% if menu %}{% set path = request.url.path %}
+<nav class="menu" aria-label="Main"><ul>
+  <li><a href="/"{% if path == "/" %} aria-current="page"{% endif %}>{{ icon("home") }}Home</a></li>
+  <li><a class="add" href="/#log">{{ icon("plus") }}<span class="hide">Log hours</span></a></li>
+  <li><a href="/account/whatsapp"{% if path == "/account/whatsapp" %} aria-current="page"{% endif %}>{{ icon("chat") }}WhatsApp</a></li>
+  <li><a href="/account"{% if path == "/account" or path == "/setup" %} aria-current="page"{% endif %}>{{ icon("person") }}Account</a></li>
+</ul></nav>{% endif %}
 </body>
 </html>

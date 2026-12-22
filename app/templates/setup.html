@@ -2,7 +2,7 @@
 {% block title %}Timesheet setup{% endblock %}
 {% block main %}
 <h1>{{ "Timesheet setup" if user.fortnight_start else "Set up your timesheet" }}</h1>
-<form method="post" action="/setup">{{ csrf() }}
+<form method="post" action="/setup" class="panel">{{ csrf() }}
   <div class="narrow">
     <div class="field"><label for="name">Name</label>
       <input id="name" name="name" required maxlength="80" autocomplete="name" value="{{ user.name }}"></div>
