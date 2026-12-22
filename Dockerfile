@@ -13,6 +13,10 @@ COPY pytest.ini .
 USER 10001
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
+FROM base AS bot
+USER 10001
+CMD ["uvicorn", "app.hook:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-server-header"]
+
 FROM base AS web
 USER 10001
 # No access log: links in it would contain invite and reset codes.

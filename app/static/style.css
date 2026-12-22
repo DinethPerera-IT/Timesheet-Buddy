@@ -30,6 +30,7 @@ p { margin: 0 0 1rem; max-width: 60ch; }
 
 button, .button { font: 600 1rem/1.2 Barlow, sans-serif; min-height: 2.75rem; padding: .6rem 1.1rem; border-radius: 6px; cursor: pointer;
   background: var(--shift); color: var(--on-shift); border: 1px solid var(--shift); }
+a.button { display: inline-flex; align-items: center; text-decoration: none; }
 button.plain { background: transparent; color: var(--ink); border-color: var(--soft); }
 button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
 button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--shift); text-decoration: underline; font-weight: 400; font-size: 1.0625rem; }

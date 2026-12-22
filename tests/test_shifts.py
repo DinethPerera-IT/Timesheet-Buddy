@@ -183,3 +183,9 @@ def test_import_reads_midnight_lunch_as_no_lunch(ana):
         assert cli.import_hours(c, ana.id, {"2026-12-20": old}) == (1, 0, [])
     assert ana.shift("2026-12-20") == {"status": "worked", "start": "08:00", "lunch_from": None,
                                        "lunch_to": None, "finish": "13:00"}
+    half = {**old, "lunch_to": "00:30"}
+    with db.pool.connection() as c:
+        saved, _, bad = cli.import_hours(c, ana.id, {"2026-12-19": half})
+    assert saved == 0 and len(bad) == 1
+    with pytest.raises(ShiftError):
+        shifts.worked("08:00", "13:00", "00:00", "00:00")

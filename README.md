@@ -1,7 +1,8 @@
 # Timesheet Buddy
 
 **What is it?** A website where each person logs their shifts, sees which days are missing, and checks their
-fortnight's hours. A WhatsApp bot (phase 2) and PDF and Excel timesheets (phase 3) come next.
+fortnight's hours. They can also text their hours to a WhatsApp bot. PDF and Excel timesheets and nightly
+reminders (phase 3) come next.
 
 **How does it work?** A Python (FastAPI) app builds each page on the server. There is no JavaScript. Data lives in
 PostgreSQL. Both run in Docker. The app only listens on this server, and Tailscale passes requests to it over HTTPS.
@@ -12,6 +13,10 @@ PostgreSQL. Both run in Docker. The app only listens on this server, and Tailsca
 | `app/shifts.py` | Hours rules, missing days, history, undo |
 | `app/shift_parser.py` | Reads "8-6 lunch 12:30-1". Same file as the Discord bot |
 | `app/security.py` | Passwords, logins, invites, limits |
+| `app/hook.py` | The only public part: Meta's messages and the privacy page |
+| `app/whatsapp.py` | Handles stored messages in order and sends the replies |
+| `app/bot.py` | What the bot says |
+| `app/linking.py` | Connecting a WhatsApp to an account with a code |
 | `app/migrations/` | Database changes, run once each at startup. Add new files, never edit old ones |
 | `scripts/` | Backup, restore test, automated tests |
 
@@ -23,6 +28,25 @@ PostgreSQL. Both run in Docker. The app only listens on this server, and Tailsca
 4. `tailscale serve --bg --https=8444 http://127.0.0.1:3060`
 
 `PUBLIC_URL` must match the address people open exactly, including the port, or forms are refused.
+
+## WhatsApp
+
+**How does it work?** Meta sends each message to `https://bot.example.com/whatsapp/webhook`. The bot checks
+Meta's signature, stores the message, and only then tells Meta it arrived. A worker then saves the hours and the reply
+together, and sends the reply. If anything stops halfway, it carries on from there without losing or repeating a change.
+
+The bot is its own container (port 3061) with no website pages in it. Cloudflare Tunnel points only at that port, so the
+website stays on Tailscale.
+
+1. Run `scripts/set-whatsapp.sh` to save the Meta settings in `.env`.
+2. `docker compose --profile whatsapp up -d --build --wait`
+3. Add to the Cloudflare Tunnel `ingress` list, above the final catch-all rule:
+
+       - hostname: bot.example.com
+         service: http://127.0.0.1:3061
+
+Always include `--profile whatsapp`, or the bot is left out. Problems show in `docker compose --profile whatsapp logs bot`.
+Phone numbers, message text and tokens are never written to the logs.
 
 ## Everyday commands
 

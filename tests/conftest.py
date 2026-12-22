@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import date
+from datetime import datetime
 
 import pytest
 
@@ -12,10 +12,11 @@ os.environ["PUBLIC_URL"] = "https://buddy.test"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import db, security, shifts  # noqa: E402
+from app import config, db, security, shifts  # noqa: E402
 from app.main import app  # noqa: E402
 
-TODAY = date(2026, 12, 22)   # a Tuesday
+NOON = datetime(2026, 12, 22, 12, tzinfo=config.TZ)   # a Tuesday
+TODAY = NOON.date()
 PASSWORD = "correct horse battery"
 
 
@@ -50,7 +51,7 @@ class Person:
 
     def shift(self, day):
         with db.pool.connection() as c:
-            return shifts.get(c, self.id, date.fromisoformat(day))
+            return shifts.get(c, self.id, datetime.fromisoformat(day).date())
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -65,8 +66,8 @@ def database():
 @pytest.fixture(autouse=True)
 def clean(database, monkeypatch):
     with db.pool.connection() as c:
-        c.execute("TRUNCATE users, invites, attempts RESTART IDENTITY CASCADE")
-    monkeypatch.setattr(shifts, "today", lambda: TODAY)
+        c.execute("TRUNCATE users, invites, attempts, message_log, outbox RESTART IDENTITY CASCADE")
+    monkeypatch.setattr(shifts, "now", lambda: shifts._clock.get() or NOON)
 
 
 @pytest.fixture

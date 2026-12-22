@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg.errors import UniqueViolation
 from starlette.exceptions import HTTPException
 
-from app import config, db, mailer, security, shifts
+from app import config, db, linking, mailer, security, shifts
 from app.shift_parser import ShiftError
 
 HERE = Path(__file__).parent
@@ -323,13 +323,35 @@ def change_password(request: Request, user=Depends(form_from), c=DB, current: st
     return log_in(c, user["id"], "/account?done=password")
 
 
+def show_whatsapp(request, c, user, **ctx):
+    linked = c.execute("SELECT wa_phone, wa_stopped FROM users WHERE id = %s AND wa_user_id IS NOT NULL",
+                       (user["id"],)).fetchone()
+    return page(request, "whatsapp.html", user, linked=linked, number=config.WA_NUMBER, **ctx)
+
+
+@app.get("/account/whatsapp")
+def whatsapp_page(request: Request, user=Depends(ready), c=DB):
+    return show_whatsapp(request, c, user)
+
+
+@app.post("/account/whatsapp")
+def whatsapp_change(request: Request, user=Depends(ready_form), c=DB, action: str = Form("")):
+    if action == "disconnect":
+        linking.unlink(c, user["id"])
+        return RedirectResponse("/account/whatsapp", 303)
+    return show_whatsapp(request, c, user, code=linking.new_code(c, user["id"]))
+
+
 @app.get("/account/data.json")
 def download(user=Depends(signed_in), c=DB):
     rows = shifts.between(c, user["id"], date.min, date.max)
     hist = c.execute("SELECT work_date, old_value, new_value, source, changed_at FROM shift_history "
                      "WHERE user_id = %s ORDER BY id", (user["id"],)).fetchall()
     keep = ("email", "name", "initials", "fortnight_start", "days_never_worked")
-    data = {"account": {k: user[k] for k in keep},
+    wa = c.execute("SELECT wa_phone, wa_user_id, wa_linked_at, wa_stopped FROM users WHERE id = %s", (user["id"],)).fetchone()
+    texts = c.execute("SELECT received_at, message FROM message_log WHERE user_id = %s AND message IS NOT NULL ORDER BY id",
+                      (user["id"],)).fetchall()
+    data = {"account": {k: user[k] for k in keep}, "whatsapp": wa, "messages": texts,
             "shifts": {d.isoformat(): e for d, e in sorted(rows.items())}, "history": hist}
     return Response(json.dumps(data, indent=2, default=str), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="timesheet-buddy-data.json"'})

@@ -6,6 +6,8 @@ A shift is a small dict, the same shape in the database history, the website and
     None  -> not logged
 Every function takes user_id, and every query filters by it.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 
 from psycopg.types.json import Jsonb
@@ -17,8 +19,25 @@ OFF = {"status": "off"}
 TIMES = ("start", "lunch_from", "lunch_to", "finish")
 
 
+_clock = ContextVar("clock", default=None)
+
+
+@contextmanager
+def at(moment):
+    """Treat `moment` as now. Used for messages that arrive late."""
+    token = _clock.set(moment)
+    try:
+        yield
+    finally:
+        _clock.reset(token)
+
+
+def now():
+    return _clock.get() or datetime.now(config.TZ)
+
+
 def today():
-    return datetime.now(config.TZ).date()
+    return now().date()
 
 
 def fortnight_of(day, anchor):
@@ -147,7 +166,7 @@ def history(c, user_id, day):
 def fortnight(c, user, day):
     """Everything the page needs. status is one of:
     worked, off, usual_off, missing, today, upcoming, before"""
-    now = today()
+    this_day = today()
     start = fortnight_of(day, user["fortnight_start"])
     first = c.execute("SELECT min(work_date) AS d FROM shifts WHERE user_id = %s",
                       (user["id"],)).fetchone()["d"]
@@ -162,15 +181,15 @@ def fortnight(c, user, day):
             status = e["status"]
         elif d.weekday() in user["days_never_worked"]:
             status = "usual_off"
-        elif d > now:
+        elif d > this_day:
             status = "upcoming"
-        elif d == now:
+        elif d == this_day:
             status = "today"
         elif d < tracking:
             status = "before"
         else:
             status = "missing"
-        days.append({"date": d, "entry": e, "status": status, "is_today": d == now,
+        days.append({"date": d, "entry": e, "status": status, "is_today": d == this_day,
                      "minutes": worked_minutes(e) if status == "worked" else 0})
 
     # One time scale for the whole page, so shift lengths can be compared by eye.
@@ -193,8 +212,8 @@ def fortnight(c, user, day):
             "minutes": sum(d["minutes"] for d in days),
             "missing": [d["date"] for d in days if d["status"] == "missing"],
             "prev": start - timedelta(days=14) if start > tracking else None,
-            "next": start + timedelta(days=14) if start + timedelta(days=14) <= now else None,
-            "is_current": start <= now <= start + timedelta(days=13)}
+            "next": start + timedelta(days=14) if start + timedelta(days=14) <= this_day else None,
+            "is_current": start <= this_day <= start + timedelta(days=13)}
 
 
 # --- typing a shift in words, using the same parser as the bot ---
@@ -203,6 +222,14 @@ ASK = {"start": "Add your start and finish times, like 8-6.",
        "finish": "Add your finish time, like 8-6.",
        "lunch_from": "Add when lunch was, like lunch 12:30-1, or say no lunch.",
        "lunch_to": "Add how long lunch was, like lunch 12:30-1 or 30 min lunch."}
+
+
+def as_draft(entry):
+    """A saved shift in the form the parser can change one detail of."""
+    if not entry or entry["status"] != "worked":
+        return {}
+    d = {k: entry[k] for k in TIMES if entry[k]}
+    return d if "lunch_from" in d else {**d, "no_lunch": True}
 
 
 def from_text(c, user_id, text):
@@ -217,14 +244,7 @@ def from_text(c, user_id, text):
         return day, dict(OFF)
     if not p.has_data:
         raise ShiftError("Type your hours, like 8-6 lunch 12:30-1, or monday off.")
-    base = get(c, user_id, day)
-    if base and base["status"] == "worked":
-        base = {k: base[k] for k in TIMES if base[k]}
-        if "lunch_from" not in base:
-            base["no_lunch"] = True
-    else:
-        base = {}
-    draft = merge(base, p)
+    draft = merge(as_draft(get(c, user_id, day)), p)
     need = missing(draft)
     if need:
         raise ShiftError(f"Nothing saved for {day:%A} {day.day} {day:%b} yet. {ASK[need]}")

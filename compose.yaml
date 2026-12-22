@@ -30,9 +30,35 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      WA_NUMBER: ${WA_NUMBER:-}
     ports: ["127.0.0.1:${PORT:-3060}:8000"]   # this server only; Tailscale passes requests in
     networks: [inside, outside]
     mem_limit: 384m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  bot:                            # the only part Cloudflare can reach. Starts with --profile whatsapp
+    build: {context: ., target: bot}
+    profiles: [whatsapp]
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      WA_PHONE_ID: ${WA_PHONE_ID:-}
+      WA_TOKEN: ${WA_TOKEN:-}
+      WA_APP_SECRET: ${WA_APP_SECRET:-}
+      WA_VERIFY_TOKEN: ${WA_VERIFY_TOKEN:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+    ports: ["127.0.0.1:${BOT_PORT:-3061}:8000"]
+    networks: [inside, outside]
+    mem_limit: 256m
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
