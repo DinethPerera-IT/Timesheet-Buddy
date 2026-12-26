@@ -78,6 +78,8 @@ def test_forged_forms_are_refused(ana):
 
 
 def test_password_reset(ana, monkeypatch):
+    assert "Ask the person who invited you" in ana.http.post("/forgot", data={"email": ana.email}).text   # no email set up
+    monkeypatch.setattr(mailer, "ready", lambda: True)
     sent = []
     monkeypatch.setattr(mailer, "send_reset", lambda to, link: sent.append((to, link)))
     p = Person()

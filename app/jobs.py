@@ -12,7 +12,7 @@ log = logging.getLogger("timesheet.jobs")
 WINDOW = timedelta(hours=23, minutes=50)   # WhatsApp's 24 hours, with a little to spare
 LATE = timedelta(days=3)                   # a timesheet is still worth sending this late
 
-PEOPLE = """SELECT u.*, t.* FROM users u JOIN settings t ON t.user_id = u.id
+PEOPLE = f"""SELECT {whatsapp.PERSON}, t.* FROM users u JOIN settings t ON t.user_id = u.id
             WHERE u.wa_user_id IS NOT NULL AND NOT u.wa_stopped AND (t.remind OR t.deliver)"""
 
 

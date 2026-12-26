@@ -10,7 +10,7 @@ count="SELECT (SELECT count(*) FROM users) || ' accounts, ' || (SELECT count(*) 
 trap 'pg dropdb -U timesheet --if-exists restore_test' EXIT
 pg dropdb -U timesheet --if-exists restore_test
 pg createdb -U timesheet restore_test
-age -d -i "$key" "$file" | pg pg_restore -U timesheet -d restore_test --exit-on-error
+age -d -i "$key" "$file" | pg pg_restore -U timesheet -d restore_test --exit-on-error --no-privileges
 # Set apart from echo, so a failed query stops the script.
 backup=$(pg psql -U timesheet -d restore_test -v ON_ERROR_STOP=1 -Atc "$count")
 live=$(pg psql -U timesheet -d timesheet -v ON_ERROR_STOP=1 -Atc "$count")

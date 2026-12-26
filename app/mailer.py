@@ -9,10 +9,11 @@ from app import config
 log = logging.getLogger("timesheet.mail")
 
 
+def ready():
+    return bool(config.SMTP_HOST and config.MAIL_FROM)
+
+
 def send_reset(to, link):
-    if not (config.SMTP_HOST and config.MAIL_FROM):
-        log.warning("Password reset asked for, but email isn't set up. Use the reset-link command.")
-        return
     m = EmailMessage()
     m["Subject"], m["From"], m["To"] = "Reset your Timesheet Buddy password", config.MAIL_FROM, to
     m.set_content(f"Use this link within an hour to choose a new password:\n\n{link}\n\n"

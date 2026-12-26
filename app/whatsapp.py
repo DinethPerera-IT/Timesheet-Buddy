@@ -17,6 +17,8 @@ wake = threading.Event()
 QUIET = {"reaction", "system", "unsupported", "ephemeral"}
 RETRY_SECONDS = [5, 30, 120, 600]
 JOBS_EVERY = timedelta(seconds=20)
+# Not u.*: the bot isn't allowed to read emails or passwords.
+PERSON = "u.id, u.name, u.initials, u.wa_user_id, u.wa_phone, u.wa_linked_at, u.wa_stopped, u.wa_last_in"
 NOT_LINKED = ("Hi, this is Timesheet Buddy. This WhatsApp isn't connected to an account yet. "
               "Log in on the website, then open Account and Connect WhatsApp.")
 
@@ -34,7 +36,7 @@ def read(m):
 
 
 def find_user(c, wa_user_id, phone):
-    cols = ("SELECT u.*, t.fortnight_start, t.tracking_from, t.days_never_worked, t.remind_at, t.file_format "
+    cols = (f"SELECT {PERSON}, t.fortnight_start, t.tracking_from, t.days_never_worked, t.remind_at, t.file_format "
             "FROM users u LEFT JOIN settings t ON t.user_id = u.id WHERE ")
     if wa_user_id:
         return c.execute(cols + "u.wa_user_id = %s", (wa_user_id,)).fetchone()
@@ -202,7 +204,7 @@ WHY = {190: " (WA_TOKEN has expired or is wrong)", 131047: " (more than 24 hours
 
 def tidy():
     with db.pool.connection() as c:
-        db.cleanup(c)
+        c.execute("DELETE FROM attempts WHERE at < now() - interval '1 day'")
         c.execute("UPDATE message_log SET message = NULL WHERE message IS NOT NULL AND done_at < now() - interval '30 days'")
         c.execute("DELETE FROM outbox WHERE done_at < now() - interval '30 days'")
         c.execute("DELETE FROM wa_codes WHERE expires_at < now()")

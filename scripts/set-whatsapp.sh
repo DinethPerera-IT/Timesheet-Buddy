@@ -4,16 +4,6 @@
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/common.sh"
 [ -f .env ] || { echo "There's no .env here yet. Set up phase 1 first." >&2; exit 1; }
-umask 077
-tmp=
-trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT   # don't leave secrets behind if interrupted
-put() {
-  tmp=$(mktemp .env.XXXXXX)
-  grep -v "^$1=" .env > "$tmp" || true
-  [ -z "$(tail -c1 "$tmp")" ] || echo >> "$tmp"
-  printf '%s=%s\n' "$1" "$2" >> "$tmp"
-  mv "$tmp" .env
-}
 ask() {
   local hide=() v
   [ "${3:-}" = secret ] && hide=(-s)

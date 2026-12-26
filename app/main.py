@@ -1,6 +1,8 @@
 """The website."""
+import ipaddress
 import json
 import re
+import sys
 from contextlib import asynccontextmanager
 from datetime import date, time, timedelta
 from pathlib import Path
@@ -20,13 +22,15 @@ HERE = Path(__file__).parent
 COOKIE = "__Host-session" if config.SECURE_COOKIE else "session"
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MAX_FORM = 64 * 1024
 SLOW_DOWN = "Too many tries. Wait 15 minutes, then try again."
 
 
 @asynccontextmanager
 async def lifespan(_):
-    db.pool.open(wait=True, timeout=30)
-    db.migrate()
+    if not config.SECURE_COOKIE and config.HOST not in ("localhost", "127.0.0.1"):
+        sys.exit("PUBLIC_URL has to start with https://, or logins could be read on the way.")
+    db.start()
     with db.pool.connection() as c:
         db.cleanup(c)
     yield
@@ -44,6 +48,12 @@ templates.env.filters["day"] = lambda d, f="%A": f"{d:{f}} {d.day} {d:%b}"
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
+    if request.url.path != "/healthz":
+        # Send people who use http, or an old address, to the right one.
+        wrong = request.url.hostname != config.HOST or (config.SECURE_COOKIE and request.url.scheme == "http")
+        if wrong and request.method in ("GET", "HEAD"):
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"{config.ORIGIN}/{request.url.path.lstrip('/')}{query}", 307)
     # Forms may only be sent from our own pages (stops forged requests from other sites).
     if request.method not in ("GET", "HEAD"):
         source = request.headers.get("origin") or request.headers.get("referer") or ""
@@ -58,9 +68,42 @@ async def protect(request: Request, call_next):
         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "same-origin"
+    r.headers["X-Robots-Tag"] = "noindex, nofollow"
+    if config.SECURE_COOKIE:
+        r.headers["Strict-Transport-Security"] = "max-age=31536000"
     if not request.url.path.startswith("/static/"):
         r.headers["Cache-Control"] = "no-store"
     return r
+
+
+class SmallForms:
+    """Refuse forms over 64 KB before anything else looks at them, however they're sent."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD"):
+            return await self.app(scope, receive, send)
+        body, more = b"", True
+        while more:
+            part = await receive()
+            if part["type"] == "http.disconnect":
+                return
+            body, more = body + part.get("body", b""), part.get("more_body", False)
+            if len(body) > MAX_FORM:
+                return await Response("That's too big.", 413, media_type="text/plain")(scope, receive, send)
+        sent = False
+
+        async def again():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await self.app(scope, again, send)
+
+
+app.add_middleware(SmallForms)
 
 
 # --- helpers ---
@@ -134,7 +177,20 @@ def limited(keys):
 
 
 def ip(request):
-    return request.client.host if request.client else "unknown"
+    """The visitor's address, for counting tries. Home connections get a whole IPv6 block, so count that as one."""
+    text = request.headers.get(config.VISITOR_IP_HEADER, "") if config.VISITOR_IP_HEADER else request.client and request.client.host
+    try:
+        a = ipaddress.ip_address(text or "")
+    except ValueError:
+        return "unknown"
+    return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else str(a)
+
+
+def password_tries(request, email):
+    """Limits for guessing one person's password. The tightest one also counts the visitor's address,
+    so a stranger can't lock someone out by guessing badly on purpose."""
+    who, email = ip(request), email[:254]
+    return [(f"login:{email}|{who}", 10), (f"login-ip:{who}", 40), (f"login-all:{email}", 200)]
 
 
 def parse_day(text):
@@ -176,6 +232,9 @@ def signup(request: Request, invite: str = Form(""), email: str = Form(""), pass
     else:
         problem = security.password_problem(password, again)
     if not problem:
+        with db.pool.connection() as c:   # before the slow password step, so strangers can't keep it busy
+            if not security.invite_ok(c, invite):
+                raise GoTo("/signup")
         hashed = security.hash_password(password)
         try:
             with db.pool.connection() as c:
@@ -199,7 +258,7 @@ def login_form(request: Request, done: str = ""):
 @app.post("/login")
 def login(request: Request, email: str = Form(""), password: str = Form("")):
     email = email.strip().lower()
-    if limited([(f"login:{email[:254]}", 10), (f"login-ip:{ip(request)}", 40)]):
+    if limited(password_tries(request, email)):
         return page(request, "login.html", None, 429, email=email, problem=SLOW_DOWN)
     with db.pool.connection() as c:
         u = c.execute("SELECT id, password_hash FROM users WHERE email = %s", (email,)).fetchone()
@@ -208,7 +267,7 @@ def login(request: Request, email: str = Form(""), password: str = Form("")):
                     problem="That email and password don't match.")
     with db.pool.connection() as c:
         db.cleanup(c)
-        c.execute("DELETE FROM attempts WHERE key = %s", (f"login:{email}",))
+        c.execute("DELETE FROM attempts WHERE key = %s", (f"login:{email}|{ip(request)}",))
         return log_in(c, u["id"])
 
 
@@ -222,11 +281,16 @@ def logout(request: Request, user=Depends(form_from), c=DB):
 
 @app.get("/forgot")
 def forgot_form(request: Request):
+    if not mailer.ready():
+        return page(request, "message.html", None, title="Forgot your password?",
+                    text="Ask the person who invited you for a reset link.")
     return page(request, "forgot.html", None)
 
 
 @app.post("/forgot")
 def forgot(request: Request, tasks: BackgroundTasks, email: str = Form("")):
+    if not mailer.ready():
+        return forgot_form(request)
     email = email.strip().lower()
     if limited([(f"forgot:{email[:254]}", 3), (f"forgot-ip:{ip(request)}", 15)]):
         return page(request, "forgot.html", None, 429, problem=SLOW_DOWN)
@@ -255,6 +319,9 @@ def reset(request: Request, token: str = Form(""), password: str = Form(""), aga
     problem = security.password_problem(password, again)
     if problem:
         return page(request, "reset.html", None, 400, token=token, problem=problem)
+    with db.pool.connection() as c:
+        if not security.reset_ok(c, token):
+            raise GoTo("/forgot")
     hashed = security.hash_password(password)
     with db.pool.connection() as c:
         uid = security.use_reset(c, token)
@@ -263,6 +330,11 @@ def reset(request: Request, token: str = Form(""), password: str = Form(""), aga
         c.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hashed, uid))
         c.execute("DELETE FROM sessions WHERE user_id = %s", (uid,))   # log out everywhere
     return RedirectResponse("/login?done=reset", 303)
+
+
+@app.get("/privacy")
+def privacy(request: Request):
+    return templates.TemplateResponse(request, "privacy.html", {"contact": config.CONTACT_EMAIL})
 
 
 # --- setup and account ---
@@ -323,7 +395,7 @@ def account(request: Request, user=Depends(ready), done: str = ""):
 @app.post("/account/password")
 def change_password(request: Request, user=Depends(form_from), c=DB, current: str = Form(""),
                     password: str = Form(""), again: str = Form("")):
-    if limited([(f"login:{user['email']}", 10)]):
+    if limited(password_tries(request, user['email'])):
         return page(request, "account.html", user, 429, problem=SLOW_DOWN)
     stored = c.execute("SELECT password_hash FROM users WHERE id = %s", (user["id"],)).fetchone()
     problem = security.password_problem(password, again)
@@ -398,7 +470,7 @@ def download(user=Depends(signed_in), c=DB):
 
 @app.post("/account/delete")
 def delete_account(request: Request, user=Depends(form_from), c=DB, current: str = Form("")):
-    if limited([(f"login:{user['email']}", 10)]):
+    if limited(password_tries(request, user['email'])):
         return page(request, "account.html", user, 429, problem=SLOW_DOWN)
     stored = c.execute("SELECT password_hash FROM users WHERE id = %s", (user["id"],)).fetchone()
     if not security.check_password(stored["password_hash"], current):

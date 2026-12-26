@@ -22,13 +22,15 @@ The hours and phone number in these pictures are made up. The app follows your p
 ## How it's built
 
 **How does it work?** A Python (FastAPI) app builds each page on the server. There is no JavaScript. Data lives in
-PostgreSQL. Both run in Docker. The app only listens on this server, and Tailscale passes requests to it over HTTPS.
+PostgreSQL. Both run in Docker. The app only listens on this server, and Tailscale or Cloudflare
+passes requests to it over HTTPS.
 
 | File | Job |
 |---|---|
 | `app/main.py` | Pages and forms |
 | `app/shifts.py` | Hours rules, missing days, history, undo |
 | `app/shift_parser.py` | Reads "8-6 lunch 12:30-1". Same file as the Discord bot |
+| `app/db.py` | Database connection, and what the website and bot may each touch |
 | `app/security.py` | Passwords, logins, invites, limits |
 | `app/hook.py` | The only public part: Meta's messages and the privacy page |
 | `app/whatsapp.py` | Handles stored messages in order and sends the replies |
@@ -44,10 +46,12 @@ PostgreSQL. Both run in Docker. The app only listens on this server, and Tailsca
 
 You need Docker with the Compose plugin, and Tailscale. Run `git clone` on this repo and work inside it.
 
-1. `cp .env.example .env && chmod 600 .env`, then fill in `DB_PASSWORD` (`openssl rand -hex 24`) and `PUBLIC_URL`.
-2. `scripts/test.sh`
-3. `docker compose up -d --build --wait web`
-4. `tailscale serve --bg --https=8444 http://127.0.0.1:3060`
+1. `cp .env.example .env && chmod 600 .env`, then fill in `DB_PASSWORD` (`openssl rand -hex 24`), `PUBLIC_URL`, and the
+   backup and WhatsApp settings below.
+2. `scripts/update.sh --downloaded` makes the other passwords, runs the tests, sets up the database and starts everything.
+3. `tailscale serve --bg --https=8444 http://127.0.0.1:3060`
+
+**To update later:** `scripts/update.sh`. It backs up, downloads, tests, then switches over, and stops if anything fails.
 
 `PUBLIC_URL` must match the address people open exactly, including the port, or forms are refused.
 
@@ -58,8 +62,7 @@ Meta's signature, stores the message, and only then tells Meta it arrived. A wor
 together, and sends the reply. If anything stops halfway, it carries on from there without losing or repeating a change.
 
 The bot is its own container (port 3061). It's built from the same code as the website, but only answers three addresses:
-the webhook, the privacy page and a health check. Cloudflare Tunnel points only at that port, so the website stays on
-Tailscale.
+the webhook, the privacy page and a health check. The website doesn't have to be public for the bot to work.
 
 1. Run `scripts/set-whatsapp.sh` to save the Meta settings in `.env`.
 2. `docker compose --profile whatsapp up -d --build --wait`
@@ -111,7 +114,25 @@ Nightly at 2:15am (`crontab -e`):
 Prove one works: run `scripts/restore-test.sh BACKUP.dump.age -`, paste the private key, then press Ctrl+D. The key is
 never saved on this server.
 
-## Before this goes on the public internet (phase 4)
+## Putting the website online
 
-Login limits use the visitor's address, which currently comes from Tailscale. Behind Cloudflare Tunnel, change it to use
-`CF-Connecting-IP`, or people could dodge the limit.
+The website and the bot can share one address. In the Cloudflare Tunnel `ingress` list, in this order:
+
+    - hostname: timesheets.example.com
+      path: ^/(whatsapp/webhook|privacy|healthz)$
+      service: http://127.0.0.1:3061
+    - hostname: timesheets.example.com
+      service: http://127.0.0.1:3060
+
+Then run `scripts/go-public.sh timesheets.example.com`. It changes `PUBLIC_URL`, and counts login tries by the address
+Cloudflare reports. Only set `VISITOR_IP_HEADER` when every visitor comes through Cloudflare. Sign up still needs an invite.
+
+## Security
+
+- The website and bot each have their own database user, listed in `app/db.py`. The bot can't read emails, passwords,
+  logins or invites, so a break-in there doesn't reach them.
+- Passwords are stored with Argon2id. Logins, invites and reset links are stored only as hashes.
+- Password tries are limited per person, per visitor and in total. A stranger can't lock someone out from one address.
+- Every page and form is tested against someone with no account, a forged form, and another person's account
+  (`tests/test_attacks.py`).
+- Invite and reset codes are in links, so they expire, work once, and are never logged here.

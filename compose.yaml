@@ -21,21 +21,24 @@ services:
       timeout: 3s
       retries: 10
 
+  # The website and bot each log in as their own limited database user (see app/db.py).
   web:
     build: {context: ., target: web}
     restart: unless-stopped
     logging: *logs
     depends_on: {db: {condition: service_healthy}}
     environment:
-      DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      DATABASE_URL: postgresql://timesheet_web:${WEB_DB_PASSWORD:-}@db:5432/timesheet
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      VISITOR_IP_HEADER: ${VISITOR_IP_HEADER:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       WA_NUMBER: ${WA_NUMBER:-}
-    ports: ["127.0.0.1:${PORT:-3060}:8000"]   # this server only; Tailscale passes requests in
+    ports: ["127.0.0.1:${PORT:-3060}:8000"]   # this server only; Tailscale or Cloudflare passes requests in
     networks: [inside, outside]
     mem_limit: 384m
     read_only: true
@@ -49,7 +52,7 @@ services:
       timeout: 5s
       retries: 3
 
-  bot:                            # the only part Cloudflare can reach. Starts with --profile whatsapp
+  bot:                            # answers WhatsApp. Starts with --profile whatsapp
     build: {context: ., target: bot}
     profiles: [whatsapp]
     restart: unless-stopped
@@ -57,7 +60,7 @@ services:
     stop_grace_period: 30s        # let it finish the message it's sending
     depends_on: {db: {condition: service_healthy}}
     environment:
-      DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      DATABASE_URL: postgresql://timesheet_bot:${BOT_DB_PASSWORD:-}@db:5432/timesheet
       WA_ACCOUNT_ID: ${WA_ACCOUNT_ID:-}
       WA_PHONE_ID: ${WA_PHONE_ID:-}
       WA_TOKEN: ${WA_TOKEN:-}
@@ -77,6 +80,17 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  migrate:                        # only runs through scripts/update.sh. Updates tables and database users
+    build: {context: ., target: web}
+    profiles: [tools]
+    depends_on: {db: {condition: service_healthy}}
+    command: ["python", "-m", "app.cli", "migrate"]
+    environment:
+      DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:-}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-}
+    networks: [inside]
 
   test:                           # only runs through scripts/test.sh
     build: {context: ., target: test}

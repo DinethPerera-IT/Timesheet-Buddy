@@ -2,7 +2,7 @@
 {% block title %}Create your account{% endblock %}
 {% block form %}
 <h1>Create your account</h1>
-<p>Timesheet Buddy keeps your email, name, initials and the hours you log, and uses them only to make your timesheet. You can download or delete everything at any time.</p>
+<p>Timesheet Buddy keeps your email, name, initials and the hours you log, and uses them only to make your timesheet. You can download or delete everything at any time. <a href="/privacy">More about privacy</a></p>
 <form method="post" action="/signup">
   <input type="hidden" name="invite" value="{{ invite }}">
   <div class="field"><label for="email">Email</label>

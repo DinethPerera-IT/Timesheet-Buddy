@@ -115,6 +115,8 @@ def use_reset(c, token):
 
 def allow(c, key, limit):
     """Record one attempt. False once there are more than `limit` in 15 minutes."""
+    # One at a time for each key, or a burst of tries could all be counted before any is saved.
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
     c.execute("INSERT INTO attempts (key) VALUES (%s)", (key,))
     n = c.execute("SELECT count(*) AS n FROM attempts WHERE key = %s "
                   "AND at > now() - interval '15 minutes'", (key,)).fetchone()["n"]

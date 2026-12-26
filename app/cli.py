@@ -4,10 +4,12 @@
     python -m app.cli reset-link you@example.com   print a password reset link
     python -m app.cli import-hours you@example.com < hours.json   check only
     python -m app.cli import-hours you@example.com --save < hours.json
+    python -m app.cli migrate                      (scripts/update.sh runs this)
     python -m app.cli templates                    (bot container) check WhatsApp's approval, and create any missing
 """
 import argparse
 import json
+import os
 import sys
 from datetime import date
 
@@ -95,10 +97,19 @@ def main(argv=None):
     im.add_argument("email")
     im.add_argument("--save", action="store_true")
     sub.add_parser("templates")
+    sub.add_parser("migrate")
     a = ap.parse_args(argv)
     if a.cmd == "templates":
         with httpx.Client(timeout=30) as http:
             return templates(http)
+
+    if a.cmd == "migrate":
+        passwords = {p: os.environ.get(f"{p.upper()}_DB_PASSWORD", "") for p in ("web", "bot")}
+        if min(map(len, passwords.values())) < 20:
+            sys.exit("The database passwords aren't set. Run scripts/update.sh.")
+        db.migrate()
+        db.set_up_users({p: (f"timesheet_{p}", pw) for p, pw in passwords.items()})
+        return print("The database is up to date.")
 
     with db.pool.connection() as c:
         if a.cmd == "invite":

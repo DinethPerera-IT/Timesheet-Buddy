@@ -35,8 +35,7 @@ async def lifespan(_):
     empty = [n for n in need if not getattr(config, n)]
     if empty:
         sys.exit("Set these in .env first: " + ", ".join(empty))
-    db.pool.open(wait=True, timeout=30)
-    db.migrate()
+    db.start()
     stop = threading.Event()
     _worker = threading.Thread(target=whatsapp.run, args=(stop,), daemon=True)
     _worker.start()

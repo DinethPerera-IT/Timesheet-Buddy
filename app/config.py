@@ -8,7 +8,11 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
 _u = urlsplit(PUBLIC_URL)
 ORIGIN = f"{_u.scheme}://{_u.netloc}".lower()
+HOST = _u.hostname or ""
 SECURE_COOKIE = _u.scheme == "https"
+# Behind Cloudflare, the header holding the visitor's real address. Leave it empty otherwise,
+# or anyone could make one up.
+VISITOR_IP_HEADER = os.environ.get("VISITOR_IP_HEADER", "")
 TEMPLATE = os.environ.get("TIMESHEET_TEMPLATE") or str(Path(__file__).resolve().parent.parent / "private/timesheet-template.xlsx")
 TZ = ZoneInfo("Pacific/Auckland")
 

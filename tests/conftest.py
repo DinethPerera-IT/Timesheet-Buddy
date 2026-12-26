@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 from datetime import datetime
 
 import pytest
@@ -10,7 +11,12 @@ if not URL.rsplit("/", 1)[-1].startswith("timesheet_test"):
 os.environ["DATABASE_URL"] = URL
 os.environ["PUBLIC_URL"] = "https://buddy.test"
 
+import secrets  # noqa: E402
+
 from fastapi.testclient import TestClient  # noqa: E402
+from psycopg.conninfo import make_conninfo  # noqa: E402
+from psycopg.rows import dict_row  # noqa: E402
+from psycopg_pool import ConnectionPool  # noqa: E402
 
 from app import config, db, security, shifts  # noqa: E402
 from app.main import app  # noqa: E402
@@ -54,13 +60,40 @@ class Person:
             return shifts.get(c, self.id, datetime.fromisoformat(day).date())
 
 
+class RealAccess:
+    """Gives each part of the app a connection as its own database user, as on the server.
+    So if a page or the bot needs something db.ALLOWED doesn't give it, its test fails."""
+    PART = {"app.main": "web", "app.hook": "bot", "app.whatsapp": "bot", "app.jobs": "bot"}
+
+    def __init__(self, admin, pools):
+        self.admin, self.pools = admin, pools
+
+    def connection(self, *a, **kw):
+        part = self.PART.get(sys._getframe(1).f_globals["__name__"])
+        return (self.pools[part] if part else self.admin).connection(*a, **kw)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def database():
-    db.pool.open(wait=True)
+    admin = db.pool
+    admin.open(wait=True)
     db.migrate()
     db.migrate()   # running it twice must be harmless
+    # Not the real names: the tests share a database server with the real app.
+    users = {p: (f"timesheet_test_{p}", secrets.token_hex(24)) for p in ("web", "bot")}
+    db.set_up_users(users)
+    db.set_up_users(users)
+    pools = {p: ConnectionPool(make_conninfo(URL, user=u, password=pw), min_size=1, max_size=10, open=True,
+                               kwargs={"row_factory": dict_row}) for p, (u, pw) in users.items()}
+    db.pool = RealAccess(admin, pools)
     yield
-    db.pool.close()
+    for p in pools.values():
+        p.close()
+    db.pool = admin
+    with admin.connection() as c:
+        for name, _ in users.values():
+            c.execute(f"DROP OWNED BY {name}; DROP ROLE {name}")
+    admin.close()
 
 
 @pytest.fixture(autouse=True)
