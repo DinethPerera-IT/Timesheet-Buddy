@@ -126,6 +126,7 @@ def privacy():
     r = HTMLResponse(_pages.get_template("privacy.html").render(contact=config.CONTACT_EMAIL))
     r.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Cache-Control"] = "no-transform"   # or Cloudflare hides the contact email
     return r
 
 

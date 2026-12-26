@@ -128,7 +128,7 @@ def test_old_and_unsafe_addresses_go_to_the_right_one():
 def test_browser_protections(ana):
     h = ana.get("/").headers
     assert "default-src 'none'" in h["content-security-policy"] and "frame-ancestors 'none'" in h["content-security-policy"]
-    assert "max-age" in h["strict-transport-security"] and "noindex" in h["x-robots-tag"] and h["cache-control"] == "no-store"
+    assert "max-age" in h["strict-transport-security"] and "noindex" in h["x-robots-tag"] and h["cache-control"] == "no-store, no-transform"
 
 
 def test_it_will_not_start_without_https(monkeypatch):

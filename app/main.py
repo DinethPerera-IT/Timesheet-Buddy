@@ -72,7 +72,9 @@ async def protect(request: Request, call_next):
     if config.SECURE_COOKIE:
         r.headers["Strict-Transport-Security"] = "max-age=31536000"
     if not request.url.path.startswith("/static/"):
-        r.headers["Cache-Control"] = "no-store"
+        # no-transform stops Cloudflare editing pages. It hides email addresses using a script, which our
+        # own rules block, so people would see "[email protected]" instead of their address.
+        r.headers["Cache-Control"] = "no-store, no-transform"
     return r
 
 
