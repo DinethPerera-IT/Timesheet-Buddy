@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg.errors import UniqueViolation
 from starlette.exceptions import HTTPException
 
-from app import config, db, linking, mailer, security, shifts, timesheet
+from app import config, db, form, linking, mailer, security, shifts, timesheet
 from app.shift_parser import ShiftError
 
 HERE = Path(__file__).parent
@@ -267,16 +267,21 @@ def reset(request: Request, token: str = Form(""), password: str = Form(""), aga
 
 # --- setup and account ---
 
+def branch_choice(c, user):
+    t, r = form.template(), c.execute("SELECT branch FROM settings WHERE user_id = %s", (user["id"],)).fetchone()
+    return {"branches": t[1], "branch": (r and r["branch"]) or t[2]} if t else {"branches": ()}
+
+
 @app.get("/setup")
-def setup_form(request: Request, user=Depends(signed_in)):
+def setup_form(request: Request, user=Depends(signed_in), c=DB):
     now = shifts.today()
     start = shifts.fortnight_of(now, user["fortnight_start"]) if user["fortnight_start"] else None
-    return page(request, "setup.html", user, start=start, monday=now - timedelta(days=now.weekday()))
+    return page(request, "setup.html", user, start=start, monday=now - timedelta(days=now.weekday()), **branch_choice(c, user))
 
 
 @app.post("/setup")
 def setup(request: Request, user=Depends(form_from), c=DB, name: str = Form(""),
-          initials: str = Form(""), start: str = Form(""), never: list[int] = Form([])):
+          initials: str = Form(""), start: str = Form(""), never: list[int] = Form([]), branch: str = Form("")):
     name, initials = " ".join(name.split()), "".join(initials.split()).upper()
     never = sorted({d for d in never if 0 <= d <= 6})
     try:
@@ -290,18 +295,24 @@ def setup(request: Request, user=Depends(form_from), c=DB, name: str = Form(""),
         problem = "Enter your initials, up to 5 letters."
     elif not start_day or abs((start_day - now).days) > 400:
         problem = "Choose the first day of a fortnight from the past year."
+    elif form.template() and start_day.weekday() != 0:
+        problem = "Your timesheet form runs Monday to Sunday, so choose a Monday."
+    elif branch and branch not in form.branches():
+        problem = "Choose a branch from the list."
     elif len(never) == 7:
         problem = "Leave at least one day you might work."
     else:
         c.execute("UPDATE users SET name = %s, initials = %s WHERE id = %s", (name, initials, user["id"]))
-        c.execute("""INSERT INTO settings VALUES (%s, %s, %s, %s) ON CONFLICT (user_id) DO UPDATE
+        c.execute("""INSERT INTO settings (user_id, fortnight_start, tracking_from, days_never_worked, branch)
+                     VALUES (%s, %s, %s, %s, %s) ON CONFLICT (user_id) DO UPDATE
                      SET fortnight_start = EXCLUDED.fortnight_start,
-                         days_never_worked = EXCLUDED.days_never_worked""",
-                  (user["id"], start_day, shifts.fortnight_of(now, start_day), never))
+                         days_never_worked = EXCLUDED.days_never_worked,
+                         branch = EXCLUDED.branch""",
+                  (user["id"], start_day, shifts.fortnight_of(now, start_day), never, branch))
         return RedirectResponse("/", 303)
     shown = {**user, "name": name, "initials": initials, "days_never_worked": never}
     return page(request, "setup.html", shown, 400, start=start_day, problem=problem,
-                monday=now - timedelta(days=now.weekday()))
+                monday=now - timedelta(days=now.weekday()), **{**branch_choice(c, user), **({"branch": branch} if branch else {})})
 
 
 @app.get("/account")

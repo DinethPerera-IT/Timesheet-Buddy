@@ -1,5 +1,6 @@
 """Settings, all read from the environment (see .env.example)."""
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -8,6 +9,7 @@ PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
 _u = urlsplit(PUBLIC_URL)
 ORIGIN = f"{_u.scheme}://{_u.netloc}".lower()
 SECURE_COOKIE = _u.scheme == "https"
+TEMPLATE = os.environ.get("TIMESHEET_TEMPLATE") or str(Path(__file__).resolve().parent.parent / "private/timesheet-template.xlsx")
 TZ = ZoneInfo("Pacific/Auckland")
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "")

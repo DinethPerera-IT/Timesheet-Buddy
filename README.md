@@ -35,6 +35,7 @@ PostgreSQL. Both run in Docker. The app only listens on this server, and Tailsca
 | `app/bot.py` | What the bot says |
 | `app/jobs.py` | Nightly reminders and finished timesheets, once each |
 | `app/timesheet.py` | Makes the PDF and Excel files |
+| `app/form.py` | Fills in a workplace's own timesheet form instead, if there is one |
 | `app/linking.py` | Connecting a WhatsApp to an account with a code |
 | `app/migrations/` | Database changes, run once each at startup. Add new files, never edit old ones |
 | `scripts/` | Backup, restore test, automated tests |
@@ -78,6 +79,10 @@ to see if they're approved. Until then, people who haven't written for a day don
 
 If it's unclear whether a message was sent, a reminder is skipped, but a timesheet is sent again. A second copy is better
 than none.
+
+**Using a workplace's own form:** save the blank Excel file as `private/timesheet-template.xlsx`. Everyone's Excel and PDF
+timesheets are then made from it, with its formulas and protection kept. It stays out of git. The cells it needs are listed
+at the top of `app/form.py`. The manager's box is always left empty, and leave isn't filled in.
 
 To hear about it when the server goes down, point a monitor outside your home at the bot's `/healthz` address.
 

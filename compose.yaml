@@ -40,6 +40,7 @@ services:
     mem_limit: 384m
     read_only: true
     tmpfs: [/tmp]
+    volumes: ["./private:/srv/private:ro"]   # the workplace's timesheet template, if there is one
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
@@ -68,6 +69,7 @@ services:
     mem_limit: 256m
     read_only: true
     tmpfs: [/tmp]
+    volumes: ["./private:/srv/private:ro"]   # the workplace's timesheet template, if there is one
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:

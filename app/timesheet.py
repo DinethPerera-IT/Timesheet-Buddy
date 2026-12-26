@@ -1,4 +1,5 @@
-"""The timesheet files. The PDF, the Excel file and the website all use shifts.fortnight(),
+"""The timesheet files. If there's a workplace template, form.py fills that in. This file has the
+plain layout used otherwise. The PDF, the Excel file and the website all use shifts.fortnight(),
 so they can't disagree.
 
 A timesheet is made from a saved copy of the data (the exports table). That is also how the app
@@ -12,7 +13,7 @@ import xlsxwriter
 from fpdf import FPDF
 from psycopg.types.json import Jsonb
 
-from app import config, shifts
+from app import config, form, shifts
 
 FONTS = Path(__file__).parent / "fonts"
 MIME = {"pdf": "application/pdf",
@@ -26,11 +27,12 @@ INDIGO, PALE, INK, SOFT, WARN = (83, 87, 207), (236, 236, 248), (29, 28, 58), (9
 
 def snapshot(c, user, day):
     f = shifts.fortnight(c, user, day)
+    branch = c.execute("SELECT branch FROM settings WHERE user_id = %s", (user["id"],)).fetchone()["branch"]
     rows = [{"date": d["date"].isoformat(), "minutes": d["minutes"],
              "note": NOTES.get(d["status"], "") if d["status"] != "worked" else "",
              **{k: (d["entry"] or {}).get(k) for k in shifts.TIMES}}
             for w in f["weeks"] for d in w["days"]]
-    return {"name": user["name"], "initials": user["initials"], "start": f["start"].isoformat(),
+    return {"name": user["name"], "initials": user["initials"], "branch": branch, "start": f["start"].isoformat(),
             "days": rows, "weeks": [w["minutes"] for w in f["weeks"]], "minutes": f["minutes"]}
 
 
@@ -75,7 +77,9 @@ def filename(data, kind):
 
 
 def render(export, kind):
-    return {"pdf": pdf, "xlsx": xlsx}[kind](export["data"], export["made_at"])
+    data = export["data"]
+    layout = {"pdf": form.pdf, "xlsx": form.xlsx} if form.fits(data) else {"pdf": pdf, "xlsx": xlsx}
+    return layout[kind](data, export["made_at"])
 
 
 def _made(made_at):

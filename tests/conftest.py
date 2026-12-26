@@ -67,6 +67,7 @@ def database():
 def clean(database, monkeypatch):
     with db.pool.connection() as c:
         c.execute("TRUNCATE users, invites, attempts, message_log, outbox RESTART IDENTITY CASCADE")
+    monkeypatch.setattr(config, "TEMPLATE", "/nowhere/template.xlsx")
     monkeypatch.setattr(shifts, "now", lambda: shifts._clock.get() or NOON)
 
 

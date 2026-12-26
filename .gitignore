@@ -6,3 +6,5 @@
 hours.json
 __pycache__/
 .pytest_cache/
+private/*
+!private/README.md
