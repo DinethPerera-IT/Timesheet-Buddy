@@ -4,7 +4,21 @@
 {% if linked %}
 <h1>WhatsApp is connected</h1><div class="panel">
 <p>{% if linked.wa_phone %}The number ending in {{ linked.wa_phone[-3:] }} is{% else %}Your WhatsApp is{% endif %} connected to your timesheet. Text your hours to the bot, or send “help” to see what it can do.</p>
-{% if linked.wa_stopped %}<p>Reminders are off. Text “start” to the bot to turn them on.</p>{% endif %}
+{% if linked.wa_stopped %}<p>You texted “stop”, so the bot won't message you first. Text “start” or save the settings below to turn messages back on.</p>{% endif %}
+</div>
+<form method="post" action="/account/messages" class="panel">{{ csrf() }}<h2>Messages</h2>
+  {% set on = not linked.wa_stopped %}
+  <div class="pick"><label><input type="checkbox" name="remind" value="1"{% if chosen.remind and on %} checked{% endif %}> Nightly reminder</label>
+    <input type="time" name="remind_at" required min="12:00" max="23:30" value="{{ chosen.remind_at.strftime('%H:%M') }}" aria-label="Reminder time"></div>
+  <p class="hint">Only on days you haven't logged. It lists any other missing days too.</p>
+  <div class="pick"><label><input type="checkbox" name="deliver" value="1"{% if chosen.deliver and on %} checked{% endif %}> Send my timesheet</label>
+    <input type="time" name="deliver_at" required min="12:00" max="23:30" value="{{ chosen.deliver_at.strftime('%H:%M') }}" aria-label="Timesheet time"></div>
+  <p class="hint">On the last day of each fortnight.</p>
+  <fieldset class="formats"><legend>Send it as</legend><div class="checks">
+    {% for v, t in (("both", "PDF and Excel"), ("pdf", "PDF"), ("xlsx", "Excel")) %}<label><input type="radio" name="file_format" value="{{ v }}"{% if chosen.file_format == v %} checked{% endif %}> {{ t }}</label>
+    {% endfor %}</div></fieldset>
+  <button>Save</button></form>
+<div class="panel"><h2>Disconnect</h2><p>The bot forgets your number. Your hours stay.</p>
 <form method="post" action="/account/whatsapp">{{ csrf() }}
   <div class="actions"><button class="danger" name="action" value="disconnect">Disconnect WhatsApp</button></div></form></div>
 {% elif code %}
@@ -17,7 +31,7 @@
 {% else %}
 <h1>Connect WhatsApp</h1><div class="panel">
 <p>Log your hours by texting them, like “8-6 lunch 12:30-1”. You'll get a code to send from your own WhatsApp.</p>
-<p>By connecting, you agree that Timesheet Buddy can keep your WhatsApp number and message you about your timesheet. Text “stop” at any time to stop reminders.</p>
+<p>By connecting, you agree that Timesheet Buddy can keep your WhatsApp number and message you about your timesheet. It reminds you at 8pm on days you haven't logged, and sends your timesheet at the end of each fortnight. You can change this, or text “stop” at any time.</p>
 <form method="post" action="/account/whatsapp">{{ csrf() }}
   <div class="actions"><button name="action" value="code">Get a code</button></div></form></div>
 {% endif %}

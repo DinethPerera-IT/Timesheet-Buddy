@@ -18,6 +18,7 @@ MAIL_FROM = os.environ.get("MAIL_FROM", "")
 
 # WhatsApp. The website only needs the number. Only the bot container gets the secrets.
 WA_NUMBER = "".join(ch for ch in os.environ.get("WA_NUMBER", "") if ch.isdigit())
+WA_ACCOUNT_ID = os.environ.get("WA_ACCOUNT_ID", "")   # only for setting up templates
 WA_PHONE_ID = os.environ.get("WA_PHONE_ID", "")
 WA_TOKEN = os.environ.get("WA_TOKEN", "")
 WA_APP_SECRET = os.environ.get("WA_APP_SECRET", "")

@@ -31,7 +31,7 @@
     <span><span class="date">{{ d.date.strftime("%a") }} {{ d.date.day }}</span>{% if d.is_today %}<span class="tag">Today</span>{% endif %}</span>
     {% if d.status == "worked" %}
     <span><svg class="rail" aria-hidden="true"><rect class="back" width="100%" height="100%" rx="6"/>{% for x, w in d.bars %}<rect class="bar" x="{{ x }}%" width="{{ w }}%" height="100%" rx="4"/>{% endfor %}</svg>
-      <span class="what">{{ describe(d.entry) }}</span></span>
+      <span class="what">{{ describe(d.entry)|together }}</span></span>
     <span class="hours">{{ hm(d.minutes) }}</span>
     {% elif d.status == "missing" %}<span class="what"><span class="plus">{{ icon("plus") }}</span><span>Not logged<small>Tap to add</small></span></span>
     {% elif d.status != "upcoming" %}<span class="what">{% if d.status in ("off", "usual_off") %}{{ icon("moon") }}{% endif %}{{ {"off": "Day off", "usual_off": "Usual day off", "today": "Log today's hours", "before": "Before you started"}[d.status] }}</span><span></span>{% endif %}
@@ -40,4 +40,9 @@
 {% endfor %}
 </ol></div>
 {% endfor %}
+<div class="panel"><h2>Timesheet</h2>
+{% if stale %}<p class="hint">Your hours have changed since your last copy, so download a new one.</p>
+{% elif f.missing %}<p class="hint">Days that aren't logged will say “Not recorded”.</p>{% endif %}
+<div class="actions"><a class="button" href="/timesheet/{{ f.start }}.pdf">Download PDF</a>
+<a class="button plain" href="/timesheet/{{ f.start }}.xlsx">Download Excel</a></div></div>
 {% endblock %}

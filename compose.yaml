@@ -1,9 +1,12 @@
 name: timesheet-buddy
 
+x-logs: &logs {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_USER: timesheet
       POSTGRES_DB: timesheet
@@ -21,6 +24,7 @@ services:
   web:
     build: {context: ., target: web}
     restart: unless-stopped
+    logging: *logs
     depends_on: {db: {condition: service_healthy}}
     environment:
       DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
@@ -48,9 +52,12 @@ services:
     build: {context: ., target: bot}
     profiles: [whatsapp]
     restart: unless-stopped
+    logging: *logs
+    stop_grace_period: 30s        # let it finish the message it's sending
     depends_on: {db: {condition: service_healthy}}
     environment:
       DATABASE_URL: postgresql://timesheet:${DB_PASSWORD}@db:5432/timesheet
+      WA_ACCOUNT_ID: ${WA_ACCOUNT_ID:-}
       WA_PHONE_ID: ${WA_PHONE_ID:-}
       WA_TOKEN: ${WA_TOKEN:-}
       WA_APP_SECRET: ${WA_APP_SECRET:-}

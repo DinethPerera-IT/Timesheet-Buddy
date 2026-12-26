@@ -6,3 +6,5 @@ psycopg[binary,pool]==3.3.10
 argon2-cffi==25.1.0
 tzdata==2026.6
 httpx==0.29.0
+fpdf2==2.9.0
+xlsxwriter==3.3.7

@@ -4,11 +4,14 @@
     python -m app.cli reset-link you@example.com   print a password reset link
     python -m app.cli import-hours you@example.com < hours.json   check only
     python -m app.cli import-hours you@example.com --save < hours.json
+    python -m app.cli templates                    (bot container) check WhatsApp's approval, and create any missing
 """
 import argparse
 import json
 import sys
 from datetime import date
+
+import httpx
 
 from app import config, db, security, shifts
 
@@ -43,6 +46,46 @@ def import_hours(c, user_id, data):
     return saved, same, bad
 
 
+# WhatsApp only allows approved wording once someone hasn't written for 24 hours. The names and
+# the order of {{1}} and {{2}} are used in bot.py. To change the wording, use a new name.
+TEMPLATES = [
+    {"name": "timesheet_reminder", "language": "en", "category": "UTILITY", "components": [
+        {"type": "BODY", "text": "Your hours for {{1}} aren't logged yet. Did you work that day?\n\nOther days not logged: {{2}}.\n\n"
+                                 "You can reply with your hours, like 8-6 lunch 12:30-1. Text stop to end reminders.",
+         "example": {"body_text": [["Tuesday 22 Dec", "Thu 17 Dec, Fri 18 Dec"]]}},
+        {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": t} for t in ("I worked", "Day off", "Log it later")]}]},
+    {"name": "timesheet_ready", "language": "en", "category": "UTILITY", "components": [
+        {"type": "BODY", "text": "Your timesheet for {{1}} is ready. The total is {{2}}.\n\nTap the button to get the file here.",
+         "example": {"body_text": [["14 Dec to 27 Dec 2026", "72h 30m"]]}},
+        {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": "Send it"}]}]},
+]
+
+
+def templates(http):
+    """Create any template WhatsApp doesn't have yet, then show where each one is up to."""
+    if not config.WA_ACCOUNT_ID or not config.WA_TOKEN:
+        sys.exit("Set WA_ACCOUNT_ID and WA_TOKEN first, with scripts/set-whatsapp.sh.")
+    url = f"{config.WA_API}/{config.WA_ACCOUNT_ID}/message_templates"
+    auth = {"Authorization": f"Bearer {config.WA_TOKEN}"}
+
+    def check(r):
+        if not r.is_success:
+            e = r.json().get("error", {}) if "json" in r.headers.get("content-type", "") else {}
+            sys.exit(f"WhatsApp said no: HTTP {r.status_code}, {e.get('error_user_msg') or e.get('message') or 'no reason given'}")
+        return r.json()
+
+    have = {t["name"]: t for t in check(http.get(url, headers=auth, params={"fields": "name,status,category,rejected_reason",
+                                                                            "limit": 200})).get("data", [])}
+    for t in TEMPLATES:
+        got = have.get(t["name"])
+        if not got:
+            got = check(http.post(url, headers=auth, json=t))
+        why = got.get("rejected_reason")
+        print(f"{t['name']}: {got.get('status', 'PENDING').lower()}, {got.get('category', '').lower()}"
+              + (f", because {why}" if why and why != "NONE" else ""))
+    print("Pending ones are usually checked within minutes, but it can take a day. Run this again to see.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -51,7 +94,11 @@ def main(argv=None):
     im = sub.add_parser("import-hours")
     im.add_argument("email")
     im.add_argument("--save", action="store_true")
+    sub.add_parser("templates")
     a = ap.parse_args(argv)
+    if a.cmd == "templates":
+        with httpx.Client(timeout=30) as http:
+            return templates(http)
 
     with db.pool.connection() as c:
         if a.cmd == "invite":

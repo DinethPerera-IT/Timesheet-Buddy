@@ -41,7 +41,7 @@ def link(c, code, wa_user_id, phone):
 
 
 def unlink(c, user_id):
-    c.execute("UPDATE users SET wa_user_id = NULL, wa_phone = NULL, wa_linked_at = NULL, wa_stopped = false "
-              "WHERE id = %s", (user_id,))
+    c.execute("UPDATE users SET wa_user_id = NULL, wa_phone = NULL, wa_linked_at = NULL, wa_last_in = NULL, "
+              "wa_stopped = false WHERE id = %s", (user_id,))
     c.execute("DELETE FROM wa_codes WHERE user_id = %s", (user_id,))
     c.execute("DELETE FROM conversations WHERE user_id = %s", (user_id,))

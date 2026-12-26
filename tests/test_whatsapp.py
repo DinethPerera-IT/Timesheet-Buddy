@@ -28,13 +28,16 @@ def settings(monkeypatch):
 class Meta:
     """Stands in for WhatsApp: posts signed messages and records the replies."""
     def __init__(self):
-        self.sent, self.answers = [], []
+        self.sent, self.answers, self.files = [], [], []
         self.http = httpx.Client(transport=httpx.MockTransport(self.receive))
 
     def receive(self, request):
         a = self.answers.pop(0) if self.answers else 200
         if isinstance(a, Exception):
             raise a
+        if a == 200 and request.url.path.endswith("/media"):
+            self.files.append(request.content)
+            return httpx.Response(200, json={"id": f"media{len(self.files)}"})
         if a == 200:
             self.sent.append(json.loads(request.content))
         return httpx.Response(a if isinstance(a, int) else a[0], json={"error": {"code": None if isinstance(a, int) else a[1]}})
@@ -77,7 +80,8 @@ class Phone:
 
     @staticmethod
     def words(s):
-        return s["text"]["body"] if s["type"] == "text" else s["interactive"]["body"]["text"]
+        return {"text": lambda: s["text"]["body"], "interactive": lambda: s["interactive"]["body"]["text"],
+                "document": lambda: s["document"].get("caption", ""), "template": lambda: str(s["template"])}[s["type"]]()
 
     def buttons(self):
         s = self.meta.sent[-1]
@@ -270,7 +274,7 @@ def test_missing_days_and_hours(ana, phone):
 
 def test_stop_and_start(ana, phone):
     assert "Stopped" in phone.say("STOP")
-    assert "Reminders are off" in ana.get("/account/whatsapp").text
+    assert "You texted “stop”" in ana.get("/account/whatsapp").text
     assert "Saved" in phone.say("off")
     phone.say("start")
     assert count("users", "wa_stopped") == 0

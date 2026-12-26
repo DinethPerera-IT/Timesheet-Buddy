@@ -2,9 +2,9 @@
 import json
 import re
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg.errors import UniqueViolation
 from starlette.exceptions import HTTPException
 
-from app import config, db, linking, mailer, security, shifts
+from app import config, db, linking, mailer, security, shifts, timesheet
 from app.shift_parser import ShiftError
 
 HERE = Path(__file__).parent
@@ -37,6 +37,8 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(hm=shifts.hm, clock=shifts.clock, describe=shifts.describe, WEEKDAYS=WEEKDAYS)
+# A line may break after an en dash, which splits "2–2:30pm" in two. A word joiner stops that.
+templates.env.filters["together"] = lambda s: s.replace("–", "–\u2060")
 templates.env.filters["day"] = lambda d, f="%A": f"{d:{f}} {d.day} {d:%b}"
 
 
@@ -326,12 +328,14 @@ def change_password(request: Request, user=Depends(form_from), c=DB, current: st
 def show_whatsapp(request, c, user, **ctx):
     linked = c.execute("SELECT wa_phone, wa_stopped FROM users WHERE id = %s AND wa_user_id IS NOT NULL",
                        (user["id"],)).fetchone()
-    return page(request, "whatsapp.html", user, linked=linked, number=config.WA_NUMBER, **ctx)
+    chosen = c.execute("SELECT remind, remind_at, deliver, deliver_at, file_format FROM settings WHERE user_id = %s",
+                       (user["id"],)).fetchone()
+    return page(request, "whatsapp.html", user, linked=linked, number=config.WA_NUMBER, **{"chosen": chosen, **ctx})
 
 
 @app.get("/account/whatsapp")
-def whatsapp_page(request: Request, user=Depends(ready), c=DB):
-    return show_whatsapp(request, c, user)
+def whatsapp_page(request: Request, user=Depends(ready), c=DB, done: str = ""):
+    return show_whatsapp(request, c, user, note="Saved." if done == "saved" else None)
 
 
 @app.post("/account/whatsapp")
@@ -340,6 +344,29 @@ def whatsapp_change(request: Request, user=Depends(ready_form), c=DB, action: st
         linking.unlink(c, user["id"])
         return RedirectResponse("/account/whatsapp", 303)
     return show_whatsapp(request, c, user, code=linking.new_code(c, user["id"]))
+
+
+def evening(text):
+    """Reminders ask about the day just finishing, so only afternoon and evening times make sense."""
+    try:
+        t = time.fromisoformat(text[:5])
+    except ValueError:
+        return None
+    return t if time(12) <= t <= time(23, 30) else None
+
+
+@app.post("/account/messages")
+def message_settings(request: Request, user=Depends(ready_form), c=DB, remind: str = Form(""), remind_at: str = Form(""),
+                     deliver: str = Form(""), deliver_at: str = Form(""), file_format: str = Form("")):
+    new = {"remind": bool(remind), "remind_at": evening(remind_at), "deliver": bool(deliver),
+           "deliver_at": evening(deliver_at), "file_format": file_format}
+    if not new["remind_at"] or not new["deliver_at"] or file_format not in ("pdf", "xlsx", "both"):
+        return show_whatsapp(request, c, user, problem="Choose times between midday and 11:30pm.")
+    c.execute("""UPDATE settings SET remind = %(remind)s, remind_at = %(remind_at)s, deliver = %(deliver)s,
+                 deliver_at = %(deliver_at)s, file_format = %(file_format)s WHERE user_id = %(id)s""", {**new, "id": user["id"]})
+    if new["remind"] or new["deliver"]:   # turning something on here undoes an earlier "stop"
+        c.execute("UPDATE users SET wa_stopped = false WHERE id = %s", (user["id"],))
+    return RedirectResponse("/account/whatsapp?done=saved", 303)
 
 
 @app.get("/account/data.json")
@@ -351,7 +378,8 @@ def download(user=Depends(signed_in), c=DB):
     wa = c.execute("SELECT wa_phone, wa_user_id, wa_linked_at, wa_stopped FROM users WHERE id = %s", (user["id"],)).fetchone()
     texts = c.execute("SELECT received_at, message FROM message_log WHERE user_id = %s AND message IS NOT NULL ORDER BY id",
                       (user["id"],)).fetchall()
-    data = {"account": {k: user[k] for k in keep}, "whatsapp": wa, "messages": texts,
+    chosen = c.execute("SELECT remind, remind_at, deliver, deliver_at, file_format FROM settings WHERE user_id = %s", (user["id"],)).fetchone()
+    data = {"account": {k: user[k] for k in keep}, "whatsapp": wa, "message_settings": chosen, "messages": texts,
             "shifts": {d.isoformat(): e for d, e in sorted(rows.items())}, "history": hist}
     return Response(json.dumps(data, indent=2, default=str), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="timesheet-buddy-data.json"'})
@@ -373,7 +401,9 @@ def delete_account(request: Request, user=Depends(form_from), c=DB, current: str
 # --- timesheet ---
 
 def show_fortnight(request, c, user, day, status=200, **ctx):
-    return page(request, "fortnight.html", user, status, f=shifts.fortnight(c, user, day), today=shifts.today(), **ctx)
+    f = shifts.fortnight(c, user, day)
+    stale = f["end"] <= shifts.today() and timesheet.is_stale(c, user, f["start"])
+    return page(request, "fortnight.html", user, status, f=f, today=shifts.today(), stale=stale, **ctx)
 
 
 @app.get("/")
@@ -382,6 +412,18 @@ def home(request: Request, user=Depends(ready), c=DB, day: str = "", saved: int 
     if not date(2000, 1, 1) <= d <= shifts.today() + timedelta(days=13):
         raise HTTPException(404)
     return show_fortnight(request, c, user, d, saved=shifts.change(c, user["id"], saved) if saved else None)
+
+
+@app.get("/timesheet/{name}")
+def timesheet_file(name: str, user=Depends(ready), c=DB):
+    day, _, kind = name.partition(".")
+    d = parse_day(day)
+    if kind not in timesheet.MIME or not date(2000, 1, 1) <= d <= shifts.today():
+        raise HTTPException(404)
+    export = timesheet.make(c, user, d)
+    filename = quote(timesheet.filename(export["data"], kind))
+    return Response(timesheet.render(export, kind), media_type=timesheet.MIME[kind],
+                    headers={"Content-Disposition": f"attachment; filename=\"timesheet.{kind}\"; filename*=UTF-8''{filename}"})
 
 
 def saved_url(day, history_id):

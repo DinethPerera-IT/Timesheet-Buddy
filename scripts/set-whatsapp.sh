@@ -27,6 +27,7 @@ ask() {
   [ -n "$(setting "$1")" ] && echo "  $1 is set" || echo "  $1 is still EMPTY"
 }
 ask WA_NUMBER "The bot's WhatsApp number, with country code" "" '^\+?([0-9]{8,14}|[0-9]+[()-][0-9()-]+)$' "It should look like +1 555 000 0000. A 15 or 16 digit number is one of Meta's IDs."
+ask WA_ACCOUNT_ID "WhatsApp Business Account ID" "" '^[0-9]{12,20}$' "It should be a long number with no +."
 ask WA_PHONE_ID "Phone number ID" "" '^[0-9]{12,20}$' "It should be a long number with no +."
 ask WA_TOKEN "Permanent access token (hidden)" secret '^EAA' "The token starts with EAA. You may have pasted the app secret."
 ask WA_APP_SECRET "App secret (hidden)" secret '^[0-9a-f]{32}$' "The app secret is 32 letters and numbers. You may have pasted the token."

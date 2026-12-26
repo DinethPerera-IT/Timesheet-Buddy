@@ -12,10 +12,14 @@ MONTHS = {m: i for i, m in enumerate(
     "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 
 DAY_RE = re.compile(
-    r"\b(?:on\s+|last\s+)?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?"
+    r"\b(?:on\s+)?(?:(last|next|this|coming)\s+)?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?"
     r"|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b")
 DMY_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
 DMON_RE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(MONTHS) + r")[a-z]*\b")
+
+# Words that mean several days, or a day this can't work out.
+MANY_RE = re.compile(r"\b(?:yesterday|today|tonight|tomorrow|(?:every|each)\s*day|everyday|weekdays?|weekends?"
+                     r"|(?:this|last|next|all|whole|the|every)\s+(?:week|fortnight|month))\b")
 
 TIME = r"(?<![\d:.])(\d{1,2}[:.]\d{2}|\d{4}|\d{1,2})\s*(am|pm)?(?![\d:.]*\d)"
 TIME_RE = re.compile(TIME)
@@ -43,6 +47,7 @@ class Parsed:
     day: date | None = None
     is_fix: bool = False
     unclear: bool = False    # numbers we could not place: ask, never guess
+    many: bool = False       # more than one day in the message. Also sets unclear
 
     @property
     def has_data(self):
@@ -78,11 +83,25 @@ def _normalise(text):
     return t
 
 
-def _take_day(t, today):
-    if re.search(r"\byesterday\b", t):
-        return re.sub(r"\byesterday\b", " ", t), today - timedelta(days=1), False
-    if re.search(r"\btoday\b", t):
-        return re.sub(r"\btoday\b", " ", t), today, False
+def _named_day(m, today):
+    """The date for a weekday name. A plain "monday" is the latest one, today included."""
+    which, wd = m[1], DAYS[m[2][:3]]
+    back = (today.weekday() - wd) % 7
+    if which in ("next", "coming"):
+        return today + timedelta(days=(wd - today.weekday()) % 7 or 7)
+    if which == "this":
+        return today + timedelta(days=wd - today.weekday())
+    if which == "last" and back == 0:
+        return today - timedelta(days=7)
+    return today - timedelta(days=back)
+
+
+def _find_day(t, today):
+    """(text without the day, day or None, True if the date is impossible)"""
+    for word, days in (("yesterday", -1), ("tomorrow", 1), ("today", 0)):
+        m = re.search(rf"\b{word}\b", t)
+        if m:
+            return t[:m.start()] + " " + t[m.end():], today + timedelta(days=days), False
     for rx in (DMON_RE, DMY_RE):
         m = rx.search(t)
         if m:
@@ -96,13 +115,20 @@ def _take_day(t, today):
                     d = date(today.year - 1, mon, int(m[1]))
             except ValueError:
                 return t, None, True
-            rest = DAY_RE.sub(" ", t[:m.start()] + " " + t[m.end():])
-            return rest, d, False
+            return t[:m.start()] + " " + t[m.end():], d, False
     m = DAY_RE.search(t)
     if m:
-        d = today - timedelta(days=(today.weekday() - DAYS[m[1][:3]]) % 7)
-        return t[:m.start()] + " " + t[m.end():], d, False
+        return t[:m.start()] + " " + t[m.end():], _named_day(m, today), False
     return t, None, False
+
+
+def _take_day(t, today):
+    """(text without the day, day, bad date, more than one day)"""
+    t, d, bad = _find_day(t, today)
+    if d:   # "wed 23 dec" and "yesterday (monday)" name one day twice, which is fine
+        t = DAY_RE.sub(lambda m: " " if DAYS[m[2][:3]] == d.weekday() else m[0], t)
+    many = any(rx.search(t) for rx in (MANY_RE, DAY_RE, DMON_RE, DMY_RE)) if not bad else False
+    return t, d, bad, many
 
 
 def _take_duration(t):
@@ -128,8 +154,10 @@ def parse(text, today, expect=None):
     p = Parsed()
     t = _normalise(text)
     p.is_fix = bool(FIX_RE.search(t))
-    t, p.day, bad = _take_day(t, today)
-    p.unclear = bad
+    t, p.day, bad, p.many = _take_day(t, today)
+    p.unclear = bad or p.many
+    if p.many:
+        return p
 
     if NO_LUNCH_RE.search(t):
         p.no_lunch = True
@@ -296,6 +324,8 @@ def merge(draft, p):
             raise ShiftError("That puts lunch outside your shift.")
     if a is not None and b is not None and a >= b:
         raise ShiftError("Lunch has to end after it starts.")
+    if a is not None and b is not None and b - a > 180:
+        raise ShiftError(f"That would make lunch {(b - a) // 60} hours long.")
     return d
 
 

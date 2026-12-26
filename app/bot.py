@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from psycopg.types.json import Jsonb
 
-from app import shifts
+from app import shifts, timesheet
 from app.shift_parser import ShiftError, merge, missing, parse, worked_minutes
 
 YES = {"yes", "y", "yep", "yeah", "yup", "ya", "i worked", "worked"}
@@ -26,6 +26,7 @@ HELP = (
     "Fix the last one: *finish 5:30*\n"
     "Take it back: *undo*\n"
     "See your fortnight: *hours*\n"
+    "Get the files: *timesheet* or *last timesheet*\n"
     "No reminders: *stop*"
 )
 
@@ -34,6 +35,9 @@ HELP = (
 class Say:
     text: str
     buttons: list = field(default_factory=list)   # up to 3 of (id, title up to 20 letters)
+    file: tuple | None = None        # (exports id, "pdf" or "xlsx"), with text as the caption
+    template: tuple | None = None    # (name, [values]), for messages outside WhatsApp's 24 hours
+    outside: "Say | None" = None     # what to send instead when outside the 24 hours
 
 
 def nice(d):
@@ -79,6 +83,10 @@ def saved(c, user, day, entry):
     buttons = [("undo:%d" % history_id, "Undo")] if history_id else []
     if entry["status"] == "worked":
         buttons.append((f"fix:{day}", "Fix it"))
+    first = shifts.fortnight_of(day, user["fortnight_start"])
+    if history_id and first + timedelta(days=13) <= shifts.today() and timesheet.is_stale(c, user, first):
+        text += f"\n\nThat changes your timesheet for {timesheet.dates(first)}, so your last copy is out of date."
+        buttons.append((f"sheet:{first}", "Send a new copy"))
     return [Say(text, buttons)]
 
 
@@ -87,6 +95,33 @@ def ask_day(c, user, day):
     when = "today" if day == shifts.today() else "that day"
     return [Say(f"Did you work {when} ({nice(day)})?\nYou can send it all at once, like *8-6 lunch 12:30-1*.",
                 [(f"worked:{day}", "I worked"), (f"off:{day}", "Day off"), ("later", "Log it later")])]
+
+
+def reminder(c, user, day):
+    """The nightly question. Also lists other days that aren't logged."""
+    say = ask_day(c, user, day)[0]
+    gaps = shifts.fortnight(c, user, day)["missing"]
+    if gaps:
+        say.text += f"\n\nAlso not logged yet: {short(gaps)}."
+    say.outside = Say("", say.buttons, template=("timesheet_reminder", [nice(day), short(gaps) if gaps else "none"]))
+    return say
+
+
+def sheet(c, user, day):
+    """The timesheet files for the fortnight that contains `day`."""
+    export = timesheet.make(c, user, day)
+    data = export["data"]
+    text = f"Your timesheet for {timesheet.dates(data['start'])}.\nTotal: {shifts.hm(data['minutes'])}."
+    gaps = [d for d in timesheet.not_recorded(data) if d <= shifts.today()]
+    if gaps:
+        text += f"\n\n⚠️ Not recorded: {short(gaps)}. Send those hours and I'll make a new copy."
+    kinds = {"both": ("pdf", "xlsx")}.get(user["file_format"], (user["file_format"],))
+    return [Say("" if i else text, file=(export["id"], k)) for i, k in enumerate(kinds)]
+
+
+def sheet_ready(f):
+    return Say("", [(f"sheet:{f['start']}", "Send it")],
+               template=("timesheet_ready", [timesheet.dates(f["start"]), shifts.hm(f["minutes"])]))
 
 
 def hours(c, user):
@@ -126,6 +161,8 @@ def press(c, user, button):
         return [Say(HELP)]
     if day > shifts.today():
         return [Say("That day hasn't happened yet.")]
+    if kind == "sheet":
+        return sheet(c, user, day) if day >= date(2000, 1, 1) else [Say(HELP)]
     if kind == "off":
         return saved(c, user, day, dict(shifts.OFF))
     if kind == "worked":
@@ -146,15 +183,21 @@ def reply(c, user, text, button=None, small_hours=False):
 
     if low in ("stop", "unsubscribe"):
         c.execute("UPDATE users SET wa_stopped = true WHERE id = %s", (user["id"],))
-        return [Say("Stopped. I won't message you first any more. You can still text me your hours, "
-                    "or send *start* to turn reminders back on.")]
+        return [Say("Stopped. I won't message you first any more, so no reminders and no timesheets. You can still text me your hours, "
+                    "or send *start* to turn them back on.")]
     if low == "start":
         c.execute("UPDATE users SET wa_stopped = false WHERE id = %s", (user["id"],))
-        return [Say("Reminders are on.")]
+        c.execute("UPDATE settings SET remind = true WHERE user_id = %s", (user["id"],))
+        return [Say(f"Reminders are on. I'll ask at {shifts.clock(user['remind_at'].strftime('%H:%M'))} on days you "
+                    "haven't logged. Change the time on the website, under WhatsApp.")]
     if low in ("help", "?"):
         return [Say(HELP)]
-    if low in ("hours", "missing", "timesheet", "total"):
+    if low in ("hours", "missing", "total"):
         return hours(c, user)
+    if low in ("timesheet", "my timesheet", "send timesheet", "this timesheet", "pdf", "excel"):
+        return sheet(c, user, now)
+    if low in ("last timesheet", "previous timesheet", "old timesheet"):
+        return sheet(c, user, now - timedelta(days=14))
     if low == "undo":
         return undo(c, user)
     if low in LATER:
@@ -179,6 +222,9 @@ def reply(c, user, text, button=None, small_hours=False):
         low = "no lunch"
 
     p = parse(low[:300], now, expect=step)
+    if p.many:
+        return [Say("That has more than one day in it, so I haven't saved anything.\n"
+                    "Send each day on its own, like *monday 9-5 no lunch*.")]
     if p.unclear:
         return [Say("Some of those numbers aren't clear, so I haven't saved anything.\n"
                     + (ASK[step] if step else "Try *8-6 lunch 12:30-1*."))]

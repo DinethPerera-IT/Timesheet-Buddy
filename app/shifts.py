@@ -218,6 +218,7 @@ def fortnight(c, user, day):
 
 # --- typing a shift in words, using the same parser as the bot ---
 
+MANY = "That has more than one day in it, so nothing was saved. Send each day on its own, like monday 9-5 no lunch."
 ASK = {"start": "Add your start and finish times, like 8-6.",
        "finish": "Add your finish time, like 8-6.",
        "lunch_from": "Add when lunch was, like lunch 12:30-1, or say no lunch.",
@@ -235,6 +236,8 @@ def as_draft(entry):
 def from_text(c, user_id, text):
     """Read something like 'monday 8-6 lunch 12:30-1'. Returns (date, shift) or raises ShiftError."""
     p = parse(text, today())
+    if p.many:
+        raise ShiftError(MANY)
     if p.unclear:
         raise ShiftError("Some of those numbers aren't clear, so nothing was saved. Try 8-6 lunch 12:30-1.")
     day = p.day or today()
